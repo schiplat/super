@@ -394,45 +394,98 @@ pub struct IdentityClaims<'a> {
     pub groups: &'a [String],
 }
 
-/// First matching rule wins; `None` means default-deny.
+/// Why a default-deny happened. "No rule matched" and "a rule would have
+/// matched but the provider has not verified the address" need different
+/// advice — add a rule vs. verify the email at the provider — and the
+/// denied-login audit is only useful when it tells them apart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DenyReason {
+    NoRuleMatched,
+    EmailNotVerified,
+}
+
+impl DenyReason {
+    /// Human-readable, written straight into audit `detail`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::NoRuleMatched => "no role rule matched",
+            Self::EmailNotVerified => {
+                "a role rule matched but the email is not verified at the provider"
+            }
+        }
+    }
+}
+
+/// Outcome of one rule against the claims: a full match, a hard mismatch, or
+/// "everything matched except the address is unverified".
+#[derive(Debug, Clone, Copy)]
+enum RuleOutcome {
+    Match,
+    NoMatch,
+    UnverifiedEmail,
+}
+
+/// First matching rule wins; `Err` means default-deny, with the reason.
 ///
 /// Returns the rule index as well so the caller can log which rule granted
 /// the role (the single most useful field when an operator asks "why is this
 /// user a viewer?").
-pub fn resolve_role(rules: &[RoleRule], claims: &IdentityClaims<'_>) -> Option<(usize, UserRole)> {
-    rules
-        .iter()
-        .enumerate()
-        .find(|(_, rule)| rule_matches(&rule.r#match, claims))
-        .map(|(index, rule)| (index, rule.role.clone()))
+pub fn resolve_role_checked(
+    rules: &[RoleRule],
+    claims: &IdentityClaims<'_>,
+) -> Result<(usize, UserRole), DenyReason> {
+    // An email rule that fails only on verification does not stop the scan
+    // (same grant behaviour as before); it just records why a later denial
+    // happened, so "denied" audit rows can carry the actionable reason.
+    let mut unverified = false;
+    for (index, rule) in rules.iter().enumerate() {
+        match rule_outcome(&rule.r#match, claims) {
+            RuleOutcome::Match => return Ok((index, rule.role.clone())),
+            RuleOutcome::UnverifiedEmail => unverified = true,
+            RuleOutcome::NoMatch => {}
+        }
+    }
+    Err(if unverified {
+        DenyReason::EmailNotVerified
+    } else {
+        DenyReason::NoRuleMatched
+    })
 }
 
-fn rule_matches(selector: &RuleMatch, claims: &IdentityClaims<'_>) -> bool {
+/// First matching rule wins; `None` means default-deny.
+pub fn resolve_role(rules: &[RoleRule], claims: &IdentityClaims<'_>) -> Option<(usize, UserRole)> {
+    resolve_role_checked(rules, claims).ok()
+}
+
+fn rule_outcome(selector: &RuleMatch, claims: &IdentityClaims<'_>) -> RuleOutcome {
     // Defence in depth: validation rejects selector-less rules, but a config
     // loaded from an older/corrupted file must not become "allow everyone".
     if selector.is_empty() {
-        return false;
+        return RuleOutcome::NoMatch;
     }
     if let Some(sub) = &selector.sub
         && sub != claims.sub
     {
-        return false;
+        return RuleOutcome::NoMatch;
     }
     if let Some(email) = &selector.email {
-        if !claims.email_verified {
-            return false;
-        }
         match claims.email {
-            Some(actual) if actual.eq_ignore_ascii_case(email) => {}
-            _ => return false,
+            Some(actual) if actual.eq_ignore_ascii_case(email) => {
+                // The address the rule wants came through, but unverified —
+                // the fixable gap this rule is otherwise waiting on.
+                if !claims.email_verified {
+                    return RuleOutcome::UnverifiedEmail;
+                }
+            }
+            _ => return RuleOutcome::NoMatch,
         }
     }
     if let Some(groups) = &selector.groups_any
         && !groups.iter().any(|wanted| claims.groups.contains(wanted))
     {
-        return false;
+        return RuleOutcome::NoMatch;
     }
-    true
+    RuleOutcome::Match
 }
 
 #[cfg(test)]

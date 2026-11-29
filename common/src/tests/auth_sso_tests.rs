@@ -307,3 +307,82 @@ fn scopes_normalize_commas_and_whitespace() {
     assert_eq!(normalize_scopes("  "), "");
     assert_eq!(normalize_scopes(",,,"), "");
 }
+
+#[test]
+fn checked_resolution_reports_why_a_login_was_denied() {
+    let email_rule = RoleRule {
+        r#match: RuleMatch {
+            email: Some("ops@example.com".into()),
+            ..Default::default()
+        },
+        role: UserRole::Operator,
+    };
+    let groups: Vec<String> = Vec::new();
+
+    // The grant path is identical to `resolve_role`.
+    assert_eq!(
+        resolve_role_checked(
+            std::slice::from_ref(&email_rule),
+            &claims(&groups, Some("ops@example.com"), true)
+        ),
+        Ok((0, UserRole::Operator))
+    );
+    // Same address, unverified: the actionable reason is verification.
+    assert_eq!(
+        resolve_role_checked(
+            std::slice::from_ref(&email_rule),
+            &claims(&groups, Some("ops@example.com"), false)
+        ),
+        Err(DenyReason::EmailNotVerified)
+    );
+    assert_eq!(
+        DenyReason::EmailNotVerified.as_str(),
+        "a role rule matched but the email is not verified at the provider"
+    );
+    // No selector comes close: plain default-deny.
+    assert_eq!(
+        resolve_role_checked(
+            &[email_rule],
+            &claims(&groups, Some("other@example.com"), true)
+        ),
+        Err(DenyReason::NoRuleMatched)
+    );
+    assert_eq!(DenyReason::NoRuleMatched.as_str(), "no role rule matched");
+
+    // An unverified earlier rule must not shadow a rule that grants.
+    let unverified_then_match = vec![
+        RoleRule {
+            r#match: RuleMatch {
+                email: Some("u1@example.com".into()),
+                ..Default::default()
+            },
+            role: UserRole::Operator,
+        },
+        rule_sub("u1", UserRole::Admin),
+    ];
+    let verified = IdentityClaims {
+        sub: "u1",
+        email: Some("u1@example.com"),
+        email_verified: true,
+        groups: &groups,
+    };
+    // Verified claims let the email rule match fully — first match wins.
+    assert_eq!(
+        resolve_role_checked(&unverified_then_match, &verified),
+        Ok((0, UserRole::Operator))
+    );
+    // Same claims without verification: the email rule records the reason,
+    // the scan continues, and the exact-sub rule still grants.
+    let not_verified = IdentityClaims {
+        email_verified: false,
+        ..verified
+    };
+    assert_eq!(
+        resolve_role_checked(&unverified_then_match, &not_verified),
+        Ok((1, UserRole::Admin))
+    );
+    assert_eq!(
+        resolve_role_checked(&unverified_then_match[..1], &not_verified),
+        Err(DenyReason::EmailNotVerified)
+    );
+}

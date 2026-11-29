@@ -587,7 +587,7 @@ async fn oidc_login_exchange_rbac_and_logout() {
     assert!(response.status().is_redirection(), "{}", response.status());
     assert_eq!(
         header_string(&response, header::LOCATION),
-        "/login?auth_error=state"
+        "/login?auth_error=invalid-state"
     );
 }
 
@@ -1150,4 +1150,136 @@ async fn api_tokens_honour_expiry() {
         2,
         "expired row stays listed"
     );
+}
+
+/// The settings page's health view and denied-sign-ins card, driven through
+/// the real router: a successful login marks the provider active, a denied
+/// identity lands in the aggregate view with its reason, an unreachable
+/// provider reports `provider-unreachable` and flips `active`, and an
+/// explicit IdP refusal reports `provider-error`.
+#[tokio::test]
+async fn health_denied_identities_and_provider_outage_reporting() {
+    let idp = MockServer::start().await;
+    mount_discovery(&idp).await;
+    mount_jwks(&idp).await;
+    let nonce = Arc::new(Mutex::new(String::new()));
+    let subject = Arc::new(Mutex::new(("u1".to_string(), vec!["admins".to_string()])));
+    mount_token(&idp, nonce.clone(), subject.clone()).await;
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(AuthStore::open(&dir.path().join("auth.db")).await.unwrap());
+    store.put_secret("client-secret").await.unwrap();
+    store.save_config(&config(&idp.uri()), None).await.unwrap();
+    let runtime = Arc::new(SsoRuntime::load(store.clone()).await.unwrap());
+    let state = AuthState::with_sso(None, Some(runtime.clone()), AuthGate::Sso, false, None);
+    let app = {
+        let api = Router::new();
+        install_core_auth(api, state)
+    };
+    let config_view = |app: &Router, token: &str| {
+        let app = app.clone();
+        let token = token.to_string();
+        async move {
+            json_body(
+                app.oneshot(auth_request("GET", "/api/v1/auth/oidc/config", &token))
+                    .await
+                    .unwrap(),
+            )
+            .await
+        }
+    };
+
+    // A successful login marks the provider active, with no failure detail.
+    let (admin_token, _cookie, _body) = login(&app, &nonce, &subject, "u1", &["admins"]).await;
+    let view = config_view(&app, &admin_token).await;
+    assert_eq!(view["active"], true, "{view}");
+    assert!(view["active_at"].as_u64().is_some(), "{view}");
+    assert_eq!(view["active_detail"], Value::Null);
+
+    // An identity no rule matches: the callback lands on ?auth_error=denied
+    // and the aggregate view shows it with the actionable reason.
+    {
+        *subject.lock().unwrap() = ("u9".to_string(), vec!["nobody".to_string()]);
+        let (oauth_state, nonce_value) = begin_login(&app).await;
+        *nonce.lock().unwrap() = nonce_value;
+        let response = app
+            .clone()
+            .oneshot(get(&format!(
+                "/api/v1/auth/oidc/callback?code=code-1&state={oauth_state}"
+            )))
+            .await
+            .unwrap();
+        assert!(response.status().is_redirection());
+        assert_eq!(
+            header_string(&response, header::LOCATION),
+            "/login?auth_error=denied"
+        );
+        let denied = json_body(
+            app.clone()
+                .oneshot(auth_request(
+                    "GET",
+                    "/api/v1/auth/oidc/audit/denied?days=7",
+                    &admin_token,
+                ))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(denied["days"], 7);
+        let rows = denied["identities"].as_array().unwrap();
+        assert_eq!(rows.len(), 1, "{denied}");
+        assert_eq!(rows[0]["sub"], "u9");
+        assert_eq!(rows[0]["email"], "u9@example.com");
+        assert_eq!(rows[0]["attempts"], 1);
+        assert_eq!(rows[0]["last_reason"], "no role rule matched");
+    }
+
+    // A provider outage (issuer flipped to a dead server — the config change
+    // also discards the discovery cache) fails the login with
+    // `provider-unreachable` and marks the provider inactive.
+    {
+        let dead = MockServer::start().await;
+        let dead_uri = dead.uri();
+        drop(dead);
+        store
+            .save_config(&config(&dead_uri), Some("root"))
+            .await
+            .unwrap();
+        runtime.reload_force().await.unwrap();
+        let response = app
+            .clone()
+            .oneshot(get("/api/v1/auth/oidc/login"))
+            .await
+            .unwrap();
+        assert!(response.status().is_redirection());
+        assert_eq!(
+            header_string(&response, header::LOCATION),
+            "/login?auth_error=provider-unreachable"
+        );
+        let view = config_view(&app, &admin_token).await;
+        assert_eq!(view["active"], false, "{view}");
+        assert!(view["active_detail"].is_string(), "{view}");
+    }
+
+    // An explicit IdP refusal at the callback reports `provider-error` —
+    // distinct from a transport failure.
+    {
+        store
+            .save_config(&config(&idp.uri()), Some("root"))
+            .await
+            .unwrap();
+        runtime.reload_force().await.unwrap();
+        let response = app
+            .clone()
+            .oneshot(get(
+                "/api/v1/auth/oidc/callback?error=access_denied&error_description=nope&state=x",
+            ))
+            .await
+            .unwrap();
+        assert!(response.status().is_redirection());
+        assert_eq!(
+            header_string(&response, header::LOCATION),
+            "/login?auth_error=provider-error"
+        );
+    }
 }

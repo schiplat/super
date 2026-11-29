@@ -59,6 +59,24 @@ impl std::fmt::Display for OidcError {
 
 impl std::error::Error for OidcError {}
 
+impl OidcError {
+    /// Coarse `auth_error` code carried to the login page
+    /// (`/login?auth_error=<kind>`). IdP-explicit refusals ("they said no")
+    /// and transport failures ("try again / check the connection") get
+    /// different codes, as do tokens that fail verification and local
+    /// store/config problems. Claim-level failures land on `invalid-token`;
+    /// `Misconfigured` stays `server` — from a visitor's side there is
+    /// nothing to retry, and the settings page carries the detail.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::Network(_) | Self::Protocol(_) => "provider-unreachable",
+            Self::Idp { .. } => "provider-error",
+            Self::InvalidToken(_) | Self::UnknownKid(_) => "invalid-token",
+            Self::Misconfigured(_) => "server",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct Discovery {
     pub issuer: String,

@@ -38,6 +38,10 @@ export interface SsoConfigView {
   post_logout_redirect_uri: string | null
   /** From cached discovery: null means "unknown — run Test connection". */
   end_session_available: boolean | null
+  /** Outcome of the last provider-facing attempt; null = none since startup. */
+  active: boolean | null
+  active_at: number | null
+  active_detail: string | null
   secret_updated_at: number | null
   updated_at: number | null
   updated_by: string | null
@@ -80,6 +84,15 @@ export interface SsoAuditEvent {
   ip: string | null
   user_agent: string | null
   detail: string | null
+}
+
+/** One aggregated denied identity (`GET /api/v1/auth/oidc/audit/denied`). */
+export interface SsoDeniedIdentity {
+  sub: string | null
+  email: string | null
+  attempts: number
+  last_at: number
+  last_reason: string | null
 }
 
 export interface AuthStatusLite {

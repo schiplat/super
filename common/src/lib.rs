@@ -47,8 +47,8 @@ pub use auth::{
     UserContext, UserRole,
 };
 pub use auth_sso::{
-    AuthMode, IdentityClaims, RoleRule, RuleMatch, SSO_CALLBACK_PATH, SSO_LOGIN_PATH, SsoConfig,
-    SsoStatus, TokenAuthMethod, is_loopback_url, resolve_role,
+    AuthMode, DenyReason, IdentityClaims, RoleRule, RuleMatch, SSO_CALLBACK_PATH, SSO_LOGIN_PATH,
+    SsoConfig, SsoStatus, TokenAuthMethod, is_loopback_url, resolve_role, resolve_role_checked,
 };
 pub use license::{
     EmbeddedVerifyingKeyInfo, KEY_CERT_SIGNING_DOMAIN, KEY_CERT_VERSION, KeyCert,

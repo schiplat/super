@@ -15,13 +15,13 @@ use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64_URL_NO_PAD;
-use common::{IdentityClaims, SsoConfig, UserContext, resolve_role};
+use common::{IdentityClaims, SsoConfig, UserContext, resolve_role, resolve_role_checked};
 use serde::Deserialize;
 use serde_json::json;
 
-use super::client::{OidcClient, validate_browser_endpoint};
+use super::client::{OidcClient, OidcError, validate_browser_endpoint};
 use super::rate_limit::{self, Bucket};
-use super::runtime::now_secs;
+use super::runtime::{SsoRuntime, now_secs};
 use crate::auth::store::{AuditEvent, NewSession, PendingAuth};
 use crate::auth::{AuthGate, AuthState};
 
@@ -40,6 +40,21 @@ type Peer = Option<Extension<ConnectInfo<SocketAddr>>>;
 
 fn peer_ip(peer: &Peer) -> Option<IpAddr> {
     peer.as_ref().map(|p| p.0.ip())
+}
+
+/// Provider-facing attempts feed the settings page's health view. Only
+/// transport/configuration failures mark the provider down; a token the
+/// provider signed but we reject still proves it answered, so those errors
+/// leave the last verdict alone.
+fn note_provider_error(sso: &SsoRuntime, detail: impl std::fmt::Display) {
+    sso.record_health(false, Some(detail.to_string()));
+}
+
+/// A verification failure only marks the provider down when we could not
+/// reach it at all (JWKS fetch, malformed answer), not when the token itself
+/// fails validation.
+fn is_token_reject(error: &OidcError) -> bool {
+    matches!(error, OidcError::InvalidToken(_) | OidcError::UnknownKid(_))
 }
 
 pub fn sso_routes() -> Router<AuthState> {
@@ -63,6 +78,7 @@ pub fn sso_routes() -> Router<AuthState> {
         .route("/api/v1/auth/oidc/sessions/revoke-all", post(revoke_all))
         .route("/api/v1/auth/oidc/sessions/{id}", delete(revoke_session))
         .route("/api/v1/auth/oidc/audit", get(list_audit))
+        .route("/api/v1/auth/oidc/audit/denied", get(list_denied))
 }
 
 // ------------------------------------------------------------------ browser
@@ -97,6 +113,7 @@ async fn login(
         Ok(client) => client,
         Err(e) => {
             tracing::error!(error = %e, "cannot start SSO login");
+            note_provider_error(sso, &e);
             return redirect_auth_error("server");
         }
     };
@@ -127,10 +144,14 @@ async fn login(
         .authorization_url(&state_token, &nonce, &challenge, &config.redirect_uri())
         .await
     {
-        Ok(url) => Redirect::to(&url).into_response(),
+        Ok(url) => {
+            sso.record_health(true, None);
+            Redirect::to(&url).into_response()
+        }
         Err(e) => {
             tracing::warn!(error = %e, "cannot build the authorization URL");
-            redirect_auth_error("idp")
+            note_provider_error(sso, &e);
+            redirect_auth_error(e.kind())
         }
     }
 }
@@ -170,31 +191,32 @@ async fn callback(
             description = ?query.error_description,
             "IdP returned an authorization error"
         );
-        return redirect_auth_error("idp");
+        return redirect_auth_error("provider-error");
     }
     let Some(state_token) = query.state.as_deref() else {
-        return redirect_auth_error("state");
+        return redirect_auth_error("invalid-state");
     };
     let Some(code) = query.code.as_deref() else {
-        return redirect_auth_error("state");
+        return redirect_auth_error("invalid-state");
     };
 
     let pending = match sso.store().take_pending(state_token).await {
         Ok(Some(pending)) => pending,
-        Ok(None) => return redirect_auth_error("state"),
+        Ok(None) => return redirect_auth_error("invalid-state"),
         Err(e) => {
             tracing::error!(error = %e, "cannot read pending SSO authorization");
             return redirect_auth_error("server");
         }
     };
     if pending.expires_at <= now_secs() {
-        return redirect_auth_error("state");
+        return redirect_auth_error("invalid-state");
     }
 
     let client = match sso.client().await {
         Ok(client) => client,
         Err(e) => {
             tracing::error!(error = %e, "cannot complete SSO login");
+            note_provider_error(sso, &e);
             return redirect_auth_error("server");
         }
     };
@@ -205,18 +227,22 @@ async fn callback(
         Ok(token) => token,
         Err(e) => {
             tracing::warn!(error = %e, "SSO code exchange failed");
-            return redirect_auth_error("idp");
+            note_provider_error(sso, &e);
+            return redirect_auth_error(e.kind());
         }
     };
     let Some(id_token) = token.id_token.as_deref() else {
         tracing::warn!("token endpoint returned no id_token");
-        return redirect_auth_error("claim");
+        return redirect_auth_error("invalid-token");
     };
     let identity = match client.verify_id_token(id_token, &pending.nonce).await {
         Ok(identity) => identity,
         Err(e) => {
             tracing::warn!(error = %e, "ID token rejected");
-            return redirect_auth_error("claim");
+            if !is_token_reject(&e) {
+                note_provider_error(sso, &e);
+            }
+            return redirect_auth_error(e.kind());
         }
     };
 
@@ -232,19 +258,22 @@ async fn callback(
         email_verified: identity.email_verified,
         groups: &identity.groups,
     };
-    let Some((rule_index, role)) = resolve_role(&config.role_rules, &claims) else {
-        let _ = sso
-            .store()
-            .audit(AuditEvent {
-                kind: "login_denied",
-                sub: Some(&identity.sub),
-                email: identity.email.as_deref(),
-                ip: ip.as_deref(),
-                ua: user_agent.as_deref(),
-                detail: Some("no role rule matched"),
-            })
-            .await;
-        return redirect_auth_error("denied");
+    let (rule_index, role) = match resolve_role_checked(&config.role_rules, &claims) {
+        Ok(found) => found,
+        Err(reason) => {
+            let _ = sso
+                .store()
+                .audit(AuditEvent {
+                    kind: "login_denied",
+                    sub: Some(&identity.sub),
+                    email: identity.email.as_deref(),
+                    ip: ip.as_deref(),
+                    ua: user_agent.as_deref(),
+                    detail: Some(reason.as_str()),
+                })
+                .await;
+            return redirect_auth_error("denied");
+        }
     };
 
     let now = now_secs();
@@ -352,8 +381,9 @@ async fn exchange(State(state): State<AuthState>, headers: HeaderMap, peer: Peer
         email_verified: row.email_verified,
         groups: &groups,
     };
-    let Some((_, role)) = resolve_role(&config.role_rules, &claims) else {
-        return forbidden("no role is assigned to this account");
+    let (_, role) = match resolve_role_checked(&config.role_rules, &claims) {
+        Ok(found) => found,
+        Err(reason) => return forbidden(reason.as_str()),
     };
 
     let secure = config.public_base_url.starts_with("https://");
@@ -681,8 +711,9 @@ async fn cli_poll(
         email_verified: row.email_verified.unwrap_or(false),
         groups: &groups,
     };
-    let Some((_, role)) = resolve_role(&config.role_rules, &claims) else {
-        return forbidden("no role is assigned to this account");
+    let (_, role) = match resolve_role_checked(&config.role_rules, &claims) {
+        Ok(found) => found,
+        Err(reason) => return forbidden(reason.as_str()),
     };
 
     let session_token = format!("su_{}", super::pkce::random_token());
@@ -786,8 +817,8 @@ async fn cli_approve(
         email_verified: session.email_verified,
         groups: &groups,
     };
-    if resolve_role(&config.role_rules, &claims).is_none() {
-        return forbidden("no role is assigned to this account");
+    if let Err(reason) = resolve_role_checked(&config.role_rules, &claims) {
+        return forbidden(reason.as_str());
     }
 
     let user_code = normalize_user_code(&body.user_code);
@@ -835,6 +866,7 @@ async fn get_config(State(state): State<AuthState>) -> Response {
         }
     };
     let secret_updated_at = sso.store().secret_updated_at().await.ok().flatten();
+    let health = sso.health();
     let base = stored
         .as_ref()
         .map(|s| s.config.public_base_url.trim_end_matches('/').to_string());
@@ -849,6 +881,12 @@ async fn get_config(State(state): State<AuthState>) -> Response {
         // From the cached discovery only: no network on a settings-page read.
         // `POST /sso/test` reports the definitive answer.
         "end_session_available": sso.cache().cached_end_session().await,
+        // Outcome of the last provider-facing attempt (login flow or probe);
+        // `null` = none since startup. Feeds the `enabled but unhealthy`
+        // warning — the definitive answer is still `POST /sso/test`.
+        "active": health.as_ref().map(|h| h.ok),
+        "active_at": health.as_ref().map(|h| h.at),
+        "active_detail": health.as_ref().and_then(|h| h.detail.clone()),
         "secret_updated_at": secret_updated_at,
         "updated_at": stored.as_ref().map(|s| s.updated_at),
         "updated_by": stored.as_ref().and_then(|s| s.updated_by.clone()),
@@ -916,6 +954,7 @@ async fn put_config(
             Err(e) => return bad_request(e.to_string()),
         };
         if let Err(e) = client.probe().await {
+            note_provider_error(sso, &e);
             return (
                 StatusCode::BAD_REQUEST,
                 Json(json!({
@@ -925,6 +964,7 @@ async fn put_config(
             )
                 .into_response();
         }
+        sso.record_health(true, None);
     }
 
     let revision = match sso.store().save_config(&config, Some(&user.name)).await {
@@ -1015,6 +1055,7 @@ async fn test(State(state): State<AuthState>) -> Response {
     };
     match client.probe().await {
         Ok(discovery) => {
+            sso.record_health(true, None);
             // Discovery validation already rejected a mismatched issuer, so a
             // successful probe always reports issuer_match: true.
             let issuer_match =
@@ -1032,11 +1073,14 @@ async fn test(State(state): State<AuthState>) -> Response {
             }))
             .into_response()
         }
-        Err(e) => (
-            StatusCode::BAD_GATEWAY,
-            Json(json!({ "ok": false, "error": e.to_string() })),
-        )
-            .into_response(),
+        Err(e) => {
+            note_provider_error(sso, &e);
+            (
+                StatusCode::BAD_GATEWAY,
+                Json(json!({ "ok": false, "error": e.to_string() })),
+            )
+                .into_response()
+        }
     }
 }
 
@@ -1241,6 +1285,44 @@ async fn list_audit(State(state): State<AuthState>, Query(query): Query<AuditQue
         },
         Err(e) => {
             tracing::error!(error = %e, "cannot read the auth audit log");
+            server_error()
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct DeniedQuery {
+    /// Look-back window in days (1-30); 7 by default.
+    days: Option<u64>,
+    limit: Option<i64>,
+}
+
+/// `GET /api/v1/auth/oidc/audit/denied` — identities the role rules rejected,
+/// aggregated over a look-back window. A read-view over `auth_events`; the
+/// "recently denied" card next to the role rules is its only consumer. There
+/// is deliberately no approve/bind action here: OSS keeps no accounts, so a
+/// denial is fixed by adding or repairing a rule, not by admitting anyone.
+async fn list_denied(State(state): State<AuthState>, Query(query): Query<DeniedQuery>) -> Response {
+    let Some(sso) = state.sso() else {
+        return not_found();
+    };
+    let days = query.days.unwrap_or(7).clamp(1, 30);
+    let limit = query.limit.unwrap_or(20).clamp(1, 100);
+    let since = now_secs().saturating_sub(days * 24 * 3600);
+    match sso.store().list_denied(since, limit).await {
+        Ok(rows) => Json(json!({
+            "identities": rows.into_iter().map(|row| json!({
+                "sub": row.sub,
+                "email": row.email,
+                "attempts": row.attempts,
+                "last_at": row.last_at,
+                "last_reason": row.last_reason,
+            })).collect::<Vec<_>>(),
+            "days": days,
+        }))
+        .into_response(),
+        Err(e) => {
+            tracing::error!(error = %e, "cannot list denied sign-ins");
             server_error()
         }
     }

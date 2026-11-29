@@ -25,12 +25,14 @@ const error = ref('');
 const signedOut = ref(route.query.signedout === '1');
 
 const AUTH_ERRORS: Record<string, string> = {
-  state: 'The sign-in request expired or was already used. Please try again.',
-  idp: 'The identity provider rejected the sign-in. Check the superd logs for details.',
-  claim:
+  'provider-error':
+    'The identity provider rejected the sign-in. Check the superd logs for details.',
+  'provider-unreachable':
+    'The identity provider could not be reached. Try again; if it persists, an administrator must check the provider connection.',
+  'invalid-state': 'The sign-in request expired or was already used. Please try again.',
+  'invalid-token':
     'The provider returned a token this server cannot accept. Check the issuer and client configuration.',
   denied: 'Your account is not mapped to a role. Ask an administrator to add a role rule.',
-  exchange: 'The sign-in could not be completed. Please try again.',
   server: 'Authentication is temporarily unavailable. Please try again.',
 };
 

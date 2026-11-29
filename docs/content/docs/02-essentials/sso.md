@@ -47,7 +47,7 @@ Everything is configured in the dashboard: **Settings → SSO** (admin role requ
    ]
    ```
    Email selectors only match a **verified** address. `sub` is the stable identity — prefer it for grants.
-5. **Test connection** validates discovery + JWKS and reports issuer match, the token endpoint, whether the provider supports RP-initiated logout (end-session), and the negotiated client auth. Then enable SSO. The gate flips immediately; the next dashboard visit shows *Sign in with SSO*.
+5. **Test connection** validates discovery + JWKS and reports issuer match, the token endpoint, whether the provider supports RP-initiated logout (end-session), and the negotiated client auth. Then enable SSO. The gate flips immediately; the next dashboard visit shows *Sign in with SSO*. From then on the page keeps a live health note: if a sign-in attempt or test cannot reach the provider while SSO is enabled, a warning banner shows when it last failed and why — so a dark-green switch with a dead provider is never the only signal.
 
 The CLI can do the same without the dashboard:
 
@@ -69,6 +69,8 @@ super --server http://… auth sso status
 | What you may do | **local rules only** — the first matching rule assigns `viewer` / `operator` / `admin` |
 
 Rules are re-evaluated on every request; **default deny** (an unmapped account cannot sign in). A rule whose claim is absent does not match — an email rule never grants an unverified address.
+
+Denied sign-ins are not silent: the settings page lists the identities the rules rejected over the last 7 days (identity, attempt count, the reason of the last attempt — *no rule matched* vs. *email not verified*), so a missing or too-strict rule is a one-glance fix. There is no per-person approval in OSS — access is granted by adding or repairing a rule.
 
 ## CLI sign-in
 
@@ -100,7 +102,7 @@ Administrators can additionally revoke any or all sessions from the settings pag
 
 | Scenario | Path |
 | :--- | :--- |
-| IdP outage | Existing sessions keep working until their TTL; new sign-ins fail until the IdP returns. |
+| IdP outage | Existing sessions keep working until their TTL; new sign-ins fail until the IdP returns, and the settings page shows a warning banner once an attempt has failed. |
 | SSO misconfigured / store unreadable | The dashboard falls back to a configured `auth_secret` at startup; without one, superd **refuses to start** (fail-closed) rather than serving an unauthenticated API. |
 | Locked out entirely | Move `data/auth.db` aside and restart — superd falls back to `auth_secret`. There is no backdoor. |
 

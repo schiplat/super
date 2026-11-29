@@ -29,6 +29,7 @@ import type {
   SsoAuditEvent,
   SsoConfig,
   SsoConfigView,
+  SsoDeniedIdentity,
   SsoGate,
   SsoProbe,
   SsoRole,
@@ -69,6 +70,9 @@ const auditPage = ref(1)
 const auditPageSize = ref(20)
 const auditTotal = ref(0)
 const auditLoading = ref(false)
+/** Identities the role rules rejected — derived from auth_events, read-only. */
+const denied = ref<SsoDeniedIdentity[]>([])
+const deniedDays = ref(7)
 const copiedKey = ref('')
 
 /** Live gate facts from /auth/status (secret source) — best-effort probe. */
@@ -242,6 +246,7 @@ async function load() {
   } finally {
     loading.value = false
   }
+  await loadDenied()
 
   // Gate facts are a separate, best-effort probe: `/auth/status` answers 404
   // when no gate exists (loopback dev), which must not fail the page.
@@ -353,6 +358,23 @@ async function disable() {
   }
 }
 
+/**
+ * The denied-sign-ins card is a supplementary view, so its fetch is
+ * best-effort: an older daemon without the endpoint (or any transient
+ * failure) just hides the card instead of failing the whole settings page.
+ */
+async function loadDenied() {
+  try {
+    const deniedResponse = await apiClient.get<{ identities: SsoDeniedIdentity[] }>(
+      '/api/v1/auth/oidc/audit/denied',
+      { params: { days: deniedDays.value } },
+    )
+    denied.value = deniedResponse.data.identities ?? []
+  } catch {
+    denied.value = []
+  }
+}
+
 async function refreshLists() {
   const [sessionsResponse, auditResponse] = await Promise.all([
     apiClient.get<{ sessions: SsoSession[] }>('/api/v1/auth/oidc/sessions'),
@@ -363,6 +385,7 @@ async function refreshLists() {
   sessions.value = sessionsResponse.data.sessions ?? []
   audit.value = auditResponse.data.events ?? []
   auditTotal.value = auditResponse.data.total ?? 0
+  await loadDenied()
 }
 
 /** Pagination changes only refetch the audit list, not the whole page. */
@@ -485,6 +508,17 @@ onMounted(async () => {
           </UiButton>
         </div>
       </div>
+
+      <!-- enabled but the provider did not answer the last time we tried -->
+      <UiNotice
+        v-if="config.enabled && view?.active === false"
+        tone="warning"
+        :title="`Provider check failed ${formatTime(view?.active_at)}`"
+      >
+        {{ view?.active_detail || 'The last provider attempt failed.' }}
+        Sign-in fails until the provider answers again — fix the connection, then run Test
+        connection.
+      </UiNotice>
 
       <!-- two-column composition: main column + 320px sidebar -->
       <div class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
@@ -819,6 +853,49 @@ onMounted(async () => {
                 <Plus class="h-4 w-4" />
                 Add rule
               </UiButton>
+            </div>
+
+            <!-- read-only view of who the rules rejected: fix the rule, no approve action -->
+            <div v-if="denied.length" class="mt-6 border-t border-border/40 pt-5">
+              <div class="flex items-baseline justify-between gap-3">
+                <p class="text-sm font-medium">Recently denied sign-ins</p>
+                <UiButton variant="ghost" size="sm" @click="refreshLists">Refresh</UiButton>
+              </div>
+              <p class="mt-1 text-xs text-muted-foreground">
+                Identities the rules above rejected in the last {{ deniedDays }} days. To let one
+                in, add or repair a rule — there is no per-person approve in OSS.
+              </p>
+              <table class="mt-3 w-full text-left text-xs">
+                <thead>
+                  <tr
+                    class="border-b border-border/40 text-[11px] font-medium uppercase tracking-[0.04em] text-muted-foreground/80"
+                  >
+                    <th class="py-2 pr-3 font-medium">Identity</th>
+                    <th class="py-2 pr-3 font-medium">Attempts</th>
+                    <th class="py-2 pr-3 font-medium">Last attempt</th>
+                    <th class="py-2 font-medium">Reason</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr
+                    v-for="row in denied"
+                    :key="row.sub || row.email || ''"
+                    class="border-b border-border/40 last:border-0"
+                  >
+                    <td class="py-2 pr-3">
+                      {{ row.email || row.sub || '—' }}
+                      <span
+                        v-if="row.email && row.sub"
+                        class="ml-1 font-mono text-muted-foreground"
+                        >{{ shortSub(row.sub) }}</span
+                      >
+                    </td>
+                    <td class="py-2 pr-3 tabular-nums">{{ row.attempts }}</td>
+                    <td class="py-2 pr-3 text-muted-foreground">{{ formatTime(row.last_at) }}</td>
+                    <td class="py-2 text-muted-foreground">{{ row.last_reason || '—' }}</td>
+                  </tr>
+                </tbody>
+              </table>
             </div>
           </div>
         </div>

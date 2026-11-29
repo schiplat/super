@@ -443,3 +443,105 @@ async fn expired_tokens_authenticate_no_longer() {
     store.revoke_api_token("forever").await.unwrap();
     assert!(!store.has_active_admin_token().await.unwrap());
 }
+
+#[tokio::test]
+async fn denied_identities_aggregate_by_sub_or_email() {
+    let (_dir, store) = open().await;
+    let event = |kind: &'static str,
+                 sub: Option<&'static str>,
+                 email: Option<&'static str>,
+                 detail: Option<&'static str>| AuditEvent {
+        kind,
+        sub,
+        email,
+        ip: Some("10.0.0.9"),
+        ua: None,
+        detail,
+    };
+
+    // One identity, three attempts, last reason wins.
+    store
+        .audit(event(
+            "login_denied",
+            Some("sub-1"),
+            Some("a@example.com"),
+            Some("no role rule matched"),
+        ))
+        .await
+        .unwrap();
+    store
+        .audit(event(
+            "login_denied",
+            Some("sub-1"),
+            Some("a@example.com"),
+            Some("no role rule matched"),
+        ))
+        .await
+        .unwrap();
+    store
+        .audit(event(
+            "login_denied",
+            Some("sub-1"),
+            Some("a@example.com"),
+            Some("a role rule matched but the email is not verified at the provider"),
+        ))
+        .await
+        .unwrap();
+    // A second identity with no sub: grouped by email.
+    store
+        .audit(event(
+            "login_denied",
+            None,
+            Some("b@example.com"),
+            Some("no role rule matched"),
+        ))
+        .await
+        .unwrap();
+    // Successes and other kinds never leak into the view.
+    store
+        .audit(event(
+            "login_success",
+            Some("sub-1"),
+            Some("a@example.com"),
+            None,
+        ))
+        .await
+        .unwrap();
+    store
+        .audit(event("config_changed", None, None, Some("enabled by root")))
+        .await
+        .unwrap();
+
+    let rows = store.list_denied(now() - 3600, 20).await.unwrap();
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    let by_email = |email: &str| {
+        rows.iter()
+            .find(|r| r.email.as_deref() == Some(email))
+            .unwrap()
+    };
+    let a = by_email("a@example.com");
+    assert_eq!(a.sub.as_deref(), Some("sub-1"));
+    assert_eq!(a.attempts, 3);
+    assert_eq!(
+        a.last_reason.as_deref(),
+        Some("a role rule matched but the email is not verified at the provider")
+    );
+    let b = by_email("b@example.com");
+    assert_eq!(b.sub, None);
+    assert_eq!(b.attempts, 1);
+
+    // Same-second denials tie-break by identity, so the view is stable.
+    assert_eq!(rows[0].email.as_deref(), Some("a@example.com"));
+
+    // The look-back window filters old denials out.
+    assert!(
+        store
+            .list_denied(now() + 3600, 20)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    // Limit caps the result set.
+    assert_eq!(store.list_denied(now() - 3600, 1).await.unwrap().len(), 1);
+}

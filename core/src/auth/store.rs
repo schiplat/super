@@ -201,6 +201,19 @@ pub struct AuditRow {
     pub detail: Option<String>,
 }
 
+/// One aggregated denied identity for the settings page's denied-sign-ins
+/// view. A read-view over `auth_events` (`login_denied` rows) — there is no
+/// separate pending-identity store in OSS; grouping is by stable `sub`,
+/// falling back to `email` for providers that do not send one.
+#[derive(Debug, Clone)]
+pub struct DeniedIdentityRow {
+    pub sub: Option<String>,
+    pub email: Option<String>,
+    pub attempts: i64,
+    pub last_at: u64,
+    pub last_reason: Option<String>,
+}
+
 fn now_secs() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1007,6 +1020,83 @@ impl AuthStore {
                 })
             })
             .collect()
+    }
+
+    /// Identities denied at the login callback since `since`, most recent
+    /// attempt first. Read-view over `auth_events`: denials are rare and the
+    /// table is retention-capped, so the bounded scan is the cheap way to
+    /// aggregate without SQL group-by gymnastics.
+    pub async fn list_denied(
+        &self,
+        since: u64,
+        limit: i64,
+    ) -> anyhow::Result<Vec<DeniedIdentityRow>> {
+        let rows = sqlx::query(
+            "SELECT sub, email, at, detail FROM auth_events \
+             WHERE kind = 'login_denied' AND at >= ? ORDER BY at ASC, id ASC LIMIT 10000",
+        )
+        .bind(since as i64)
+        .fetch_all(&self.pool)
+        .await
+        .context("list denied login events")?;
+
+        #[derive(Default)]
+        struct Group {
+            sub: Option<String>,
+            email: Option<String>,
+            attempts: i64,
+            last_at: u64,
+            last_reason: Option<String>,
+        }
+        let mut groups: std::collections::HashMap<String, Group> = std::collections::HashMap::new();
+        for row in rows {
+            let sub: Option<String> = row.try_get("sub")?;
+            let email: Option<String> = row.try_get("email")?;
+            let at = row.try_get::<i64, _>("at")? as u64;
+            let detail: Option<String> = row.try_get("detail")?;
+            let key = match sub.as_deref().filter(|s| !s.is_empty()) {
+                Some(sub) => sub.to_string(),
+                None => email.clone().unwrap_or_default(),
+            };
+            if key.is_empty() {
+                // No identity facts at all — nothing an admin could act on.
+                continue;
+            }
+            let group = groups.entry(key).or_default();
+            if group.sub.is_none() {
+                group.sub = sub;
+            }
+            if group.email.is_none() {
+                group.email = email;
+            }
+            group.attempts += 1;
+            // Rows arrive `at` ASC, `id` ASC: `>=` keeps the newest attempt's
+            // reason even within one second.
+            if at >= group.last_at {
+                group.last_at = at;
+                group.last_reason = detail;
+            }
+        }
+
+        let mut out: Vec<DeniedIdentityRow> = groups
+            .into_values()
+            .map(|group| DeniedIdentityRow {
+                sub: group.sub,
+                email: group.email,
+                attempts: group.attempts,
+                last_at: group.last_at,
+                last_reason: group.last_reason,
+            })
+            .collect();
+        // Newest attempt first; ties (same-second denials) break by identity
+        // so the view is stable regardless of hash-map iteration order.
+        out.sort_by(|a, b| {
+            b.last_at
+                .cmp(&a.last_at)
+                .then_with(|| a.email.as_deref().cmp(&b.email.as_deref()))
+        });
+        out.truncate(limit.max(1) as usize);
+        Ok(out)
     }
 
     /// Retention: older than the window or beyond the row cap.

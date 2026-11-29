@@ -14,12 +14,24 @@ use common::SsoConfig;
 use super::client::{OidcCache, OidcClient};
 use crate::auth::store::AuthStore;
 
+/// Outcome of the last provider-facing attempt (login flow or probe), shown
+/// on the settings page as the `enabled but unhealthy` warning. In-memory by
+/// design: the next attempt refreshes it, and a verdict from before a restart
+/// says nothing about the provider now.
+#[derive(Debug, Clone)]
+pub struct SsoHealth {
+    pub ok: bool,
+    pub at: u64,
+    pub detail: Option<String>,
+}
+
 pub struct SsoRuntime {
     store: Arc<AuthStore>,
     config: RwLock<Option<Arc<SsoConfig>>>,
     revision: AtomicI64,
     /// Discovery/JWKS cache shared by every per-login client.
     cache: RwLock<Arc<OidcCache>>,
+    health: RwLock<Option<SsoHealth>>,
 }
 
 impl SsoRuntime {
@@ -36,11 +48,27 @@ impl SsoRuntime {
             config: RwLock::new(stored.map(|s| Arc::new(s.config))),
             revision: AtomicI64::new(revision),
             cache: RwLock::new(Arc::new(OidcCache::default())),
+            health: RwLock::new(None),
         })
     }
 
     pub fn store(&self) -> &AuthStore {
         self.store.as_ref()
+    }
+
+    pub fn record_health(&self, ok: bool, detail: Option<String>) {
+        *self.health.write().unwrap_or_else(|p| p.into_inner()) = Some(SsoHealth {
+            ok,
+            at: now_secs(),
+            detail,
+        });
+    }
+
+    pub fn health(&self) -> Option<SsoHealth> {
+        self.health
+            .read()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone()
     }
 
     pub fn config(&self) -> Option<Arc<SsoConfig>> {
