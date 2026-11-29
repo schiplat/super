@@ -29,9 +29,17 @@ pub struct AuthRecord {
     pub token_prefix: String,
     pub role: UserRole,
     pub created_at: u64,
+    /// Unix seconds of the last authenticated use; `None` = never used.
+    #[serde(default)]
+    pub last_used_at: Option<u64>,
+    /// Unix seconds; `None` = never expires. Expired tokens never authenticate.
+    #[serde(default)]
+    pub expires_at: Option<u64>,
 }
 
-/// Public token metadata (safe for API responses).
+/// Public token metadata (safe for API responses). The optional fields are
+/// `serde(default)` so an older peer (OSS CLI, older dashboard) can consume a
+/// richer list and vice versa — the contract fields stay first.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, ToSchema)]
 pub struct AuthTokenInfo {
     pub id: String,
@@ -39,6 +47,10 @@ pub struct AuthTokenInfo {
     pub token_prefix: String,
     pub role: UserRole,
     pub created_at: u64,
+    #[serde(default)]
+    pub last_used_at: Option<u64>,
+    #[serde(default)]
+    pub expires_at: Option<u64>,
 }
 
 impl From<&AuthRecord> for AuthTokenInfo {
@@ -49,6 +61,8 @@ impl From<&AuthRecord> for AuthTokenInfo {
             token_prefix: r.token_prefix.clone(),
             role: r.role.clone(),
             created_at: r.created_at,
+            last_used_at: r.last_used_at,
+            expires_at: r.expires_at,
         }
     }
 }
@@ -57,6 +71,9 @@ impl From<&AuthRecord> for AuthTokenInfo {
 pub struct CreateTokenRequest {
     pub name: String,
     pub role: UserRole,
+    /// Unix seconds; absent = never expires.
+    #[serde(default)]
+    pub expires_at: Option<u64>,
 }
 
 #[derive(Debug, Serialize, Deserialize, ToSchema)]

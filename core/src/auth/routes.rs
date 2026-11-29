@@ -209,6 +209,8 @@ async fn create_token(
                 token_prefix,
                 role: body.role,
                 created_at: now_secs(),
+                last_used_at: None,
+                expires_at,
             },
         }),
     )

@@ -96,28 +96,36 @@ const mainNav = [
 
 const settingsNav = computed(() => {
   // License lives in the user menu (NavbarRight) — one entry, not two.
-  // The settings group carries the OSS auth surfaces: admin role only — the
-  // security plugin owns auth in licensed mode and hides the whole group.
-  if (authStore.isAdmin && !caps.security) {
+  if (!authStore.isAdmin) return [];
+  // Licensed: the security plugin owns auth (SSO) and serves the same token
+  // paths, so only the shared token page applies. The pro UI injects no
+  // second "Tokens" item — this page is the token surface in both modes.
+  if (caps.security) {
     return [
-      {
-        to: '/settings/sso',
-        label: 'SSO',
-        icon: ShieldCheck,
-      },
       {
         to: '/settings/tokens',
         label: 'API Tokens',
         icon: KeyRound,
       },
-      {
-        to: '/settings/branding',
-        label: 'Branding',
-        icon: ImageIcon,
-      },
     ];
   }
-  return [];
+  return [
+    {
+      to: '/settings/sso',
+      label: 'SSO',
+      icon: ShieldCheck,
+    },
+    {
+      to: '/settings/tokens',
+      label: 'API Tokens',
+      icon: KeyRound,
+    },
+    {
+      to: '/settings/branding',
+      label: 'Branding',
+      icon: ImageIcon,
+    },
+  ];
 });
 
 const TITLES: Record<string, string> = {
