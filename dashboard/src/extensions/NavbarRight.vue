@@ -1,14 +1,27 @@
 <script setup lang="ts">
 import { useAuthStore } from '@/stores/auth';
 import { useProgramStore } from '@/stores/program';
-import { LogOut, ChevronDown, ShieldCheck, Wifi, WifiOff } from 'lucide-vue-next';
+import { LogOut, ChevronDown, ShieldCheck, Wifi, WifiOff, KeyRound } from 'lucide-vue-next';
 import { useRouter } from 'vue-router';
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import apiClient from '@/api/client';
 
 const authStore = useAuthStore();
 const programStore = useProgramStore();
 const router = useRouter();
+
+const credentialLabel = computed(() => {
+  switch (authStore.user?.credential) {
+    case 'token':
+      return 'Personal access token';
+    case 'sso':
+      return 'Single sign-on';
+    case 'local':
+      return 'Local access (no auth)';
+    default:
+      return 'Config auth_secret';
+  }
+});
 
 const userMenuOpen = ref(false);
 
@@ -104,9 +117,22 @@ async function handleLogout() {
         v-if="userMenuOpen"
         class="absolute top-full right-0 mt-1.5 w-56 rounded-xl bg-card border border-border shadow-[0_10px_40px_-10px_rgba(28,25,23,0.15)] p-1.5 flex flex-col gap-0.5"
       >
-        <div class="px-3 py-2 text-xs uppercase tracking-wider font-bold text-muted-foreground/40 select-none">
+        <div class="px-3 pt-2 pb-1 text-xs uppercase tracking-wider font-bold text-muted-foreground/40 select-none">
           Account
         </div>
+        <div class="px-3 pb-2 -mt-0.5 text-[11px] text-muted-foreground select-none">
+          {{ credentialLabel }}
+        </div>
+
+        <a
+          v-if="authStore.isAdmin"
+          href="/settings/tokens"
+          class="flex items-center gap-3 px-3 py-2.5 rounded-[10px] text-sm text-muted-foreground hover:text-foreground hover:bg-muted/80 font-medium transition-colors"
+          @click.prevent="navigateTo('/settings/tokens')"
+        >
+          <KeyRound class="w-4 h-4 opacity-50" />
+          API Tokens
+        </a>
 
         <a
           href="/license"

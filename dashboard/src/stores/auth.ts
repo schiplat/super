@@ -6,12 +6,15 @@ import apiClient from '@/api/client';
 import { useCapabilitiesStore } from '@/stores/capabilities';
 
 export type UserRole = 'Viewer' | 'Operator' | 'Admin';
+export type CredentialSource = 'secret' | 'token' | 'sso' | 'local';
 
 export interface UserProfile {
   id: string;
   name: string;
   role: UserRole;
   avatar: string;
+  /** How this session authenticated — drives the account menu's source label. */
+  credential: CredentialSource;
 }
 
 const LOCAL_ADMIN: UserProfile = {
@@ -19,6 +22,7 @@ const LOCAL_ADMIN: UserProfile = {
   name: 'Local',
   role: 'Admin',
   avatar: 'L',
+  credential: 'local',
 };
 
 export const useAuthStore = defineStore('auth', () => {
@@ -57,15 +61,20 @@ export const useAuthStore = defineStore('auth', () => {
     // (static secret → root/Admin, SSO → the session's name and role) and
     // readable by every role, unlike the admin token list.
     try {
-      const res = await apiClient.get<{ token_id: string; name: string; role: string }>(
-        '/api/v1/auth/me',
-      );
+      const res = await apiClient.get<{
+        token_id: string;
+        name: string;
+        role: string;
+        credential?: CredentialSource;
+      }>('/api/v1/auth/me');
       const role = res.data.role;
+      const credential = res.data.credential ?? 'secret';
       user.value = {
         id: res.data.token_id,
         name: res.data.name,
         role: (role.charAt(0).toUpperCase() + role.slice(1)) as UserRole,
         avatar: (res.data.name || 'U').charAt(0).toUpperCase(),
+        credential,
       };
     } catch {
       await logout();

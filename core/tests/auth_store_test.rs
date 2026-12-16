@@ -298,6 +298,7 @@ fn api_token<'a>(id: &'a str, hash: &'a [u8], role: &'a str) -> NewApiToken<'a> 
         created_by: "tester",
         created_at: now(),
         expires_at: None,
+        purpose: "automation",
     }
 }
 
@@ -381,6 +382,7 @@ async fn expired_tokens_authenticate_no_longer() {
             created_by: "tester",
             created_at: now - 7200,
             expires_at: Some(now - 60),
+            purpose: "automation",
         })
         .await
         .unwrap();
@@ -394,6 +396,7 @@ async fn expired_tokens_authenticate_no_longer() {
             created_by: "tester",
             created_at: now,
             expires_at: Some(now + 3600),
+            purpose: "automation",
         })
         .await
         .unwrap();
@@ -407,6 +410,7 @@ async fn expired_tokens_authenticate_no_longer() {
             created_by: "tester",
             created_at: now,
             expires_at: None,
+            purpose: "automation",
         })
         .await
         .unwrap();

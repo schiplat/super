@@ -1130,6 +1130,7 @@ async fn api_tokens_honour_expiry() {
             created_by: "test",
             created_at: (now() - 10) as u64,
             expires_at: Some((now() - 5) as u64),
+            purpose: "automation",
         })
         .await
         .unwrap();

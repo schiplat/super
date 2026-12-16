@@ -120,6 +120,8 @@ export interface ApiTokenInfo {
   last_used_at: number | null
   /** Unix seconds; null = never expires. Expired tokens never authenticate. */
   expires_at: number | null
+  /** `personal` = local sign-in credential (one per person when SSO is off); `automation` = CLI/CI. */
+  purpose?: 'personal' | 'automation' | string
 }
 
 export interface ApiTokenCreateResult {

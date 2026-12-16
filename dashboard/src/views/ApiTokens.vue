@@ -32,6 +32,7 @@ const loading = ref(true)
 const showCreateToken = ref(false)
 const newTokenName = ref('')
 const newTokenRole = ref<SsoRole>('viewer')
+const newTokenPurpose = ref<'personal' | 'automation'>('personal')
 const /** 'none' | 'date' */ expiryMode = ref<'none' | 'date'>('none')
 const newTokenExpiryDate = ref('')
 const creatingToken = ref(false)
@@ -42,6 +43,11 @@ const copiedKey = ref('')
 /** Renew target: set on the first click, confirmed in the dialog. */
 const renewTarget = ref<ApiTokenInfo | null>(null)
 const renewing = ref(false)
+
+/** Role change target: updated in place, no secret re-distribution. */
+const roleTarget = ref<ApiTokenInfo | null>(null)
+const roleValue = ref<SsoRole>('viewer')
+const changingRole = ref(false)
 
 /** From /auth/status: drives the auth_secret banner and the empty-state hint. */
 interface AuthStatusLite {
@@ -57,6 +63,7 @@ const notice = ref<{ tone: 'info' | 'success' | 'warning' | 'danger'; text: stri
 
 const columns: DataColumn[] = [
   { key: 'name', label: 'Name' },
+  { key: 'purpose', label: 'Purpose' },
   { key: 'prefix', label: 'Token' },
   { key: 'role', label: 'Role' },
   { key: 'expires', label: 'Expires' },
@@ -65,10 +72,9 @@ const columns: DataColumn[] = [
   { key: 'actions', label: '', align: 'right' },
 ]
 
-const emptyText = computed(() =>
-  authStatus.value?.auth_secret_login_allowed
-    ? 'No API tokens — you are signed in with the auth_secret; generate one for API access.'
-    : 'No API tokens',
+const emptyText = computed(
+  () =>
+    'No tokens yet — create a personal token for each local user, or an automation token for the CLI.',
 )
 
 /** True when this browser's session token IS the listed token. The prefix
@@ -143,6 +149,7 @@ async function disableAuthSecret() {
 function openCreateToken() {
   newTokenName.value = ''
   newTokenRole.value = 'viewer'
+  newTokenPurpose.value = 'personal'
   expiryMode.value = 'none'
   newTokenExpiryDate.value = ''
   createTokenError.value = ''
@@ -175,6 +182,7 @@ async function createToken() {
     const response = await apiClient.post<ApiTokenCreateResult>('/api/v1/auth/tokens', {
       name,
       role: newTokenRole.value,
+      purpose: newTokenPurpose.value,
       ...(expiresAt ? { expires_at: expiresAt } : {}),
     })
     showCreateToken.value = false
@@ -230,6 +238,30 @@ async function renewToken() {
   }
 }
 
+function openRoleDialog(token: ApiTokenInfo) {
+  roleTarget.value = token
+  roleValue.value = token.role
+}
+
+async function changeRole() {
+  if (!roleTarget.value || changingRole.value) return
+  const target = roleTarget.value
+  const isSelf = isCurrentSession(target.token_prefix)
+  changingRole.value = true
+  try {
+    await apiClient.put(`/api/v1/auth/tokens/${target.id}`, { role: roleValue.value })
+    roleTarget.value = null
+    await loadTokens()
+    await loadAuthStatus()
+    // Changing your own token's role changes what this browser may do next.
+    if (isSelf) await authStore.fetchProfile()
+  } catch (error) {
+    notice.value = { tone: 'danger', text: apiError(error) }
+  } finally {
+    changingRole.value = false
+  }
+}
+
 async function copyRevealedToken() {
   if (!revealedToken.value) return
   try {
@@ -258,6 +290,7 @@ onMounted(() => {
 
 <template>
   <div class="page-stack">
+    <h1 class="text-xl font-bold tracking-tight">API Tokens</h1>
     <UiNotice v-if="notice" :tone="notice.tone">{{ notice.text }}</UiNotice>
 
     <!-- Hardening banner: retire the static secret once an Admin token exists.
@@ -296,7 +329,7 @@ onMounted(() => {
 
     <UiDataTable
       title="API tokens"
-      description="Named credentials for the CLI and automation. Each token authenticates with its own role; revocation and expiry are immediate. The secret is shown once at creation."
+      description="Access tokens identify people and automation. With SSO off, a personal token is one person's sign-in credential (unique name, one per user); automation tokens are for the CLI and CI. Each token carries its own role; changes take effect immediately."
       :columns="columns"
       :rows-count="tokens.length"
       :loading="loading"
@@ -325,6 +358,11 @@ onMounted(() => {
           </div>
         </td>
         <td class="px-5 py-3">
+          <UiStatusChip :tone="token.purpose === 'personal' ? 'info' : 'neutral'">
+            {{ token.purpose === 'personal' ? 'personal' : 'automation' }}
+          </UiStatusChip>
+        </td>
+        <td class="px-5 py-3">
           <code class="font-mono text-xs text-muted-foreground">{{ token.token_prefix }}</code>
         </td>
         <td class="px-5 py-3">
@@ -344,12 +382,19 @@ onMounted(() => {
         <td class="px-5 py-3 text-xs text-muted-foreground">
           {{ token.last_used_at ? formatTime(token.last_used_at) : 'never' }}
         </td>
-        <td class="px-5 py-3 text-right">
+        <td class="px-5 py-3 text-right whitespace-nowrap">
+          <UiButton
+            variant="ghost"
+            size="sm"
+            title="Change role (applies immediately, same token)"
+            @click="openRoleDialog(token)"
+          >
+            Role
+          </UiButton>
           <UiButton
             v-if="canRenew && (authStore.isAdmin || isCurrentSession(token.token_prefix))"
             variant="ghost"
             size="sm"
-            class="mr-1"
             title="Rotate the secret (the old value stops working)"
             @click="renewTarget = token"
           >
@@ -371,15 +416,51 @@ onMounted(() => {
     <UiDialog
       :open="showCreateToken"
       @update:open="(value) => (showCreateToken = value)"
-      title="New API token"
+      title="New token"
     >
       <template #description>
-        A named credential for the CLI or automation. It authenticates with the role you pick
-        here — grant the least that works.
+        {{
+          newTokenPurpose === 'personal'
+            ? 'A personal sign-in credential for one person. With SSO off, they sign in at the login page with this token; the name is their identity in the UI and audit log.'
+            : 'A named credential for the CLI or CI. It authenticates with the role you pick here — grant the least that works.'
+        }}
       </template>
       <div class="mt-2 space-y-3">
-        <UiField label="Name" hint="Letters, digits, '.', '_' or '-'">
-          <UiInput v-model="newTokenName" placeholder="ci-deploy" @keyup.enter="createToken" />
+        <UiField label="Purpose">
+          <div class="space-y-2">
+            <label class="flex items-start gap-2 text-sm">
+              <input v-model="newTokenPurpose" type="radio" value="personal" class="mt-0.5 accent-foreground" />
+              <span>
+                Personal sign-in
+                <span class="block text-xs text-muted-foreground">
+                  One per local user when SSO is off; signs in at the login page.
+                </span>
+              </span>
+            </label>
+            <label class="flex items-start gap-2 text-sm">
+              <input v-model="newTokenPurpose" type="radio" value="automation" class="mt-0.5 accent-foreground" />
+              <span>
+                Automation
+                <span class="block text-xs text-muted-foreground">
+                  For the CLI, scripts and CI credentials.
+                </span>
+              </span>
+            </label>
+          </div>
+        </UiField>
+        <UiField
+          label="Name"
+          :hint="
+            newTokenPurpose === 'personal'
+              ? 'Person name or email — shown as their identity; must be unique among live personal tokens.'
+              : 'Letters, digits, \'.\', \'_\', \'-\' or \'@\''
+          "
+        >
+          <UiInput
+            v-model="newTokenName"
+            :placeholder="newTokenPurpose === 'personal' ? 'alice@example.com' : 'ci-deploy'"
+            @keyup.enter="createToken"
+          />
         </UiField>
         <UiField label="Role">
           <select v-model="newTokenRole" class="field-control">
@@ -414,6 +495,40 @@ onMounted(() => {
           <UiButton variant="secondary" @click="showCreateToken = false">Cancel</UiButton>
           <UiButton :disabled="creatingToken || !newTokenName.trim()" @click="createToken">
             {{ creatingToken ? 'Creating…' : 'Create token' }}
+          </UiButton>
+        </div>
+      </div>
+    </UiDialog>
+
+    <!-- change role: applied in place, the secret stays the same -->
+    <UiDialog
+      :open="roleTarget !== null"
+      @update:open="(value) => { if (!value) roleTarget = null }"
+      :title="`Change role for “${roleTarget?.name ?? ''}”`"
+    >
+      <template #description>
+        The new role applies to the very next request; the token secret, name, purpose and
+        expiry stay unchanged.
+      </template>
+      <div class="mt-2 space-y-3">
+        <select v-model="roleValue" class="field-control">
+          <option value="viewer">Viewer — read-only</option>
+          <option value="operator">Operator — read and manage programs</option>
+          <option value="admin">Admin — everything, including tokens</option>
+        </select>
+        <p
+          v-if="roleTarget && isCurrentSession(roleTarget.token_prefix) && roleValue !== 'admin'"
+          class="text-xs text-warning"
+        >
+          This is the token you are signed in with — lowering its role will reduce your access immediately.
+        </p>
+        <div class="flex items-center justify-end gap-2">
+          <UiButton variant="secondary" @click="roleTarget = null">Cancel</UiButton>
+          <UiButton
+            :disabled="changingRole || roleValue === roleTarget?.role"
+            @click="changeRole"
+          >
+            {{ changingRole ? 'Saving…' : 'Change role' }}
           </UiButton>
         </div>
       </div>
@@ -464,8 +579,8 @@ onMounted(() => {
           </UiButton>
         </div>
         <p class="text-xs text-muted-foreground">
-          Use it as <code class="font-mono">Authorization: Bearer su_…</code>, or save it with
-          <code class="font-mono">super login su_…</code>.
+          Use it as <code class="font-mono">Authorization: Bearer su_…</code>, or sign in with it
+          at the login page. It can also be saved with <code class="font-mono">super login su_…</code>.
         </p>
         <div class="flex justify-end">
           <UiButton @click="revealedToken = null">Done</UiButton>

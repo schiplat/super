@@ -51,6 +51,14 @@ pub struct AuthTokenInfo {
     pub last_used_at: Option<u64>,
     #[serde(default)]
     pub expires_at: Option<u64>,
+    /// `personal` (local sign-in credential when SSO is off) or `automation`
+    /// (CLI / CI). Defaults to `automation` for older peers.
+    #[serde(default = "default_token_purpose")]
+    pub purpose: String,
+}
+
+fn default_token_purpose() -> String {
+    "automation".to_string()
 }
 
 impl From<&AuthRecord> for AuthTokenInfo {
@@ -63,6 +71,7 @@ impl From<&AuthRecord> for AuthTokenInfo {
             created_at: r.created_at,
             last_used_at: r.last_used_at,
             expires_at: r.expires_at,
+            purpose: default_token_purpose(),
         }
     }
 }
@@ -74,6 +83,9 @@ pub struct CreateTokenRequest {
     /// Unix seconds; absent = never expires.
     #[serde(default)]
     pub expires_at: Option<u64>,
+    /// `personal` or `automation`; absent = `automation`.
+    #[serde(default)]
+    pub purpose: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, ToSchema)]

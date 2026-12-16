@@ -77,8 +77,30 @@ async fn status(State(auth): State<AuthState>) -> Response {
 /// The caller's own identity. Gateway-agnostic (`secret` → root, `sso` → the
 /// session's name/role), and readable by every role, so the shell does not
 /// have to infer the profile from an admin-only endpoint.
-async fn me(Extension(user): Extension<UserContext>) -> Json<UserContext> {
-    Json(user)
+async fn me(
+    State(state): State<AuthState>,
+    Extension(user): Extension<UserContext>,
+) -> Json<serde_json::Value> {
+    // Credential source drives the account menu label: SSO session, the
+    // static config secret (`root`), a named personal/automation token, or
+    // the open loopback development gate.
+    let credential = match state.gate() {
+        super::AuthGate::Sso => "sso",
+        super::AuthGate::CoreSecret => {
+            if user.token_id == "root" {
+                "secret"
+            } else {
+                "token"
+            }
+        }
+        super::AuthGate::None => "local",
+    };
+    Json(json!({
+        "token_id": user.token_id,
+        "name": user.name,
+        "role": user.role,
+        "credential": credential,
+    }))
 }
 
 /// Routes nested under the API router. Status is auth-exempt; login is not.
@@ -90,7 +112,10 @@ pub fn auth_routes(state: AuthState) -> Router {
         .route("/api/v1/auth/status", get(status))
         .route("/api/v1/auth/me", get(me))
         .route("/api/v1/auth/tokens", get(list_tokens).post(create_token))
-        .route("/api/v1/auth/tokens/{id}", delete(revoke_token))
+        .route(
+            "/api/v1/auth/tokens/{id}",
+            delete(revoke_token).put(update_token),
+        )
         .route("/api/v1/auth/tokens/{id}/renew", post(renew_token))
         .route("/api/v1/auth/secret/disable", post(disable_auth_secret))
         .merge(super::sso::routes::sso_routes())
@@ -120,6 +145,7 @@ async fn list_tokens(State(state): State<AuthState>) -> Response {
                         "created_at": row.created_at,
                         "last_used_at": row.last_used_at,
                         "expires_at": row.expires_at,
+                        "purpose": row.purpose,
                     })
                 })
                 .collect::<Vec<_>>(),
@@ -139,6 +165,10 @@ struct CreateTokenBody {
     /// Unix seconds; absent = never expires.
     #[serde(default)]
     expires_at: Option<u64>,
+    /// `personal` (local sign-in credential when SSO is off) or `automation`.
+    /// Absent = `automation` (CLI / CI compatibility).
+    #[serde(default)]
+    purpose: Option<String>,
 }
 
 async fn create_token(
@@ -152,14 +182,20 @@ async fn create_token(
     let name = body.name.trim();
     if name.is_empty()
         || name.len() > 64
-        || !name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-')
+        || !name.chars().all(|c| {
+            c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-' || c == '@'
+        })
     {
         return bad_request(
-            "token name must be 1-64 characters of letters, digits, '.', '_' or '-'",
+            "token name must be 1-64 characters of letters, digits, '.', '_', '-' or '@'",
         );
     }
+
+    let purpose = match body.purpose.as_deref() {
+        None | Some("automation") => "automation",
+        Some("personal") => "personal",
+        Some(_) => return bad_request("purpose must be 'personal' or 'automation'"),
+    };
 
     let expires_at = match body.expires_at {
         Some(expires_at) if expires_at <= now_secs() => {
@@ -191,9 +227,13 @@ async fn create_token(
             created_by: &user.name,
             created_at: now_secs(),
             expires_at,
+            purpose,
         })
         .await
     {
+        if format!("{e:#}").contains("UNIQUE") {
+            return bad_request("a live personal token with that name already exists");
+        }
         tracing::error!(error = %e, "cannot create api token");
         return server_error();
     }
@@ -205,7 +245,7 @@ async fn create_token(
             email: None,
             ip: None,
             ua: None,
-            detail: Some(&format!("{name} ({role}) created by {}", user.name)),
+            detail: Some(&format!("{name} ({role}, {purpose}) created by {}", user.name)),
         })
         .await;
 
@@ -221,6 +261,7 @@ async fn create_token(
                 created_at: now_secs(),
                 last_used_at: None,
                 expires_at,
+                purpose: purpose.to_string(),
             },
         }),
     )
@@ -314,6 +355,7 @@ async fn renew_token(
                         created_at: row.created_at,
                         last_used_at: row.last_used_at,
                         expires_at: row.expires_at,
+                        purpose: row.purpose,
                     },
                 }),
             )
@@ -322,6 +364,58 @@ async fn renew_token(
         Ok(None) => not_found(),
         Err(e) => {
             tracing::error!(error = %e, "cannot renew api token");
+            server_error()
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct UpdateTokenBody {
+    role: common::UserRole,
+}
+
+/// `PUT /api/v1/auth/tokens/{id}` — change a live token's role in place.
+/// Admin only (the `/auth/tokens` prefix is Admin in the RBAC policy). The
+/// secret, name, purpose and expiry are untouched, so no re-distribution is
+/// needed; the new role applies to the very next request.
+async fn update_token(
+    State(state): State<AuthState>,
+    Extension(user): Extension<UserContext>,
+    Path(id): Path<String>,
+    Json(body): Json<UpdateTokenBody>,
+) -> Response {
+    let Some(sso) = state.sso() else {
+        return not_found();
+    };
+    if id.is_empty() {
+        return bad_request("missing token id");
+    }
+    let role = match body.role {
+        common::UserRole::Admin => "admin",
+        common::UserRole::Operator => "operator",
+        common::UserRole::Viewer => "viewer",
+    };
+    match sso.store().update_api_token_role(&id, role).await {
+        Ok(Some(row)) => {
+            let _ = sso
+                .store()
+                .audit(AuditEvent {
+                    kind: "token_role_changed",
+                    sub: None,
+                    email: None,
+                    ip: None,
+                    ua: None,
+                    detail: Some(&format!(
+                        "{} ({}) role -> {role} by {}",
+                        row.name, row.id, user.name
+                    )),
+                })
+                .await;
+            Json(json!({ "ok": true, "role": role })).into_response()
+        }
+        Ok(None) => not_found(),
+        Err(e) => {
+            tracing::error!(error = %e, "cannot update api token role");
             server_error()
         }
     }

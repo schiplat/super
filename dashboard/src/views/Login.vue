@@ -172,13 +172,13 @@ onMounted(async () => {
 
         <div v-else class="space-y-4">
           <UiField
-            label="Bearer credential"
-            hint="[server].auth_secret or a named API token (su_…)."
+            label="Access token or admin secret"
+            hint="Use your personal access token (su_…). Admins can also use the server's auth_secret."
           >
             <UiInput
               v-model="token"
               type="password"
-              placeholder="auth_secret or su_…"
+              placeholder="su_… or auth_secret"
               autocomplete="current-password"
               @keyup.enter="handleLogin"
             />

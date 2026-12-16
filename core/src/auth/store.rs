@@ -163,6 +163,8 @@ pub struct NewApiToken<'a> {
     pub created_at: u64,
     /// Unix seconds; `None` = never expires.
     pub expires_at: Option<u64>,
+    /// `personal` or `automation`.
+    pub purpose: &'a str,
 }
 
 #[derive(Debug, Clone)]
@@ -177,6 +179,8 @@ pub struct ApiTokenRow {
     /// Unix seconds; `None` = never expires. Expired rows stay listed but
     /// never authenticate.
     pub expires_at: Option<u64>,
+    /// `personal` (local sign-in credential) or `automation` (CLI / CI).
+    pub purpose: String,
 }
 
 /// One audit row to write.
@@ -278,6 +282,7 @@ fn api_token_from_row(row: &sqlx::sqlite::SqliteRow) -> anyhow::Result<ApiTokenR
         expires_at: row
             .try_get::<Option<i64>, _>("expires_at")?
             .map(|v| v as u64),
+        purpose: row.try_get("purpose")?,
     })
 }
 
@@ -710,8 +715,8 @@ impl AuthStore {
 
     pub async fn insert_api_token(&self, token: NewApiToken<'_>) -> anyhow::Result<()> {
         sqlx::query(
-            "INSERT INTO api_tokens (id, token_sha256, token_prefix, name, role, created_by, created_at, expires_at) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO api_tokens (id, token_sha256, token_prefix, name, role, created_by, created_at, expires_at, purpose) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(token.id)
         .bind(token.token_sha256)
@@ -721,6 +726,7 @@ impl AuthStore {
         .bind(token.created_by)
         .bind(token.created_at as i64)
         .bind(token.expires_at.map(|v| v as i64))
+        .bind(token.purpose)
         .execute(&self.pool)
         .await
         .context("insert api token")?;
@@ -731,7 +737,7 @@ impl AuthStore {
     /// an operator can see why authentication failed.
     pub async fn list_api_tokens(&self) -> anyhow::Result<Vec<ApiTokenRow>> {
         let rows = sqlx::query(
-            "SELECT id, token_prefix, name, role, created_by, created_at, last_used_at, expires_at \
+            "SELECT id, token_prefix, name, role, created_by, created_at, last_used_at, expires_at, purpose \
              FROM api_tokens WHERE revoked_at IS NULL ORDER BY created_at, id",
         )
         .fetch_all(&self.pool)
@@ -744,7 +750,7 @@ impl AuthStore {
     /// authenticate, even though expired ones remain visible in the list.
     pub async fn find_api_token_by_hash(&self, hash: &[u8]) -> anyhow::Result<Option<ApiTokenRow>> {
         let row = sqlx::query(
-            "SELECT id, token_prefix, name, role, created_by, created_at, last_used_at, expires_at \
+            "SELECT id, token_prefix, name, role, created_by, created_at, last_used_at, expires_at, purpose \
              FROM api_tokens \
              WHERE token_sha256 = ? AND revoked_at IS NULL \
                AND (expires_at IS NULL OR expires_at > ?)",
@@ -772,7 +778,7 @@ impl AuthStore {
     /// One live token by id (revoked rows are not returned).
     pub async fn find_api_token_by_id(&self, id: &str) -> anyhow::Result<Option<ApiTokenRow>> {
         let row = sqlx::query(
-            "SELECT id, token_prefix, name, role, created_by, created_at, last_used_at, expires_at \
+            "SELECT id, token_prefix, name, role, created_by, created_at, last_used_at, expires_at, purpose \
              FROM api_tokens WHERE id = ? AND revoked_at IS NULL",
         )
         .bind(id)
@@ -780,6 +786,25 @@ impl AuthStore {
         .await
         .context("find api token by id")?;
         row.map(|r| api_token_from_row(&r)).transpose()
+    }
+
+    /// Change a live token's role in place. `Ok(None)` when no live token has
+    /// that id. The secret, name, purpose and expiry stay untouched.
+    pub async fn update_api_token_role(
+        &self,
+        id: &str,
+        role: &str,
+    ) -> anyhow::Result<Option<ApiTokenRow>> {
+        let result = sqlx::query("UPDATE api_tokens SET role = ? WHERE id = ? AND revoked_at IS NULL")
+            .bind(role)
+            .bind(id)
+            .execute(&self.pool)
+            .await
+            .context("update api token role")?;
+        if result.rows_affected() == 0 {
+            return Ok(None);
+        }
+        self.find_api_token_by_id(id).await
     }
 
     /// Rotate a token's secret in place (same id/name/role/expiry; the old
