@@ -84,17 +84,7 @@ async fn me(
     // Credential source drives the account menu label: SSO session, the
     // static config secret (`root`), a named personal/automation token, or
     // the open loopback development gate.
-    let credential = match state.gate() {
-        super::AuthGate::Sso => "sso",
-        super::AuthGate::CoreSecret => {
-            if user.token_id == "root" {
-                "secret"
-            } else {
-                "token"
-            }
-        }
-        super::AuthGate::None => "local",
-    };
+    let credential = super::middleware::credential_of(state.gate(), &user);
     Json(json!({
         "token_id": user.token_id,
         "name": user.name,

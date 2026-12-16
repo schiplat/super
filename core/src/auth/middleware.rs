@@ -355,30 +355,98 @@ fn now_secs() -> u64 {
     chrono::Utc::now().timestamp().max(0) as u64
 }
 
-/// Operation audit (`logs/audit.log`): every authenticated API mutation is
-/// recorded after the response is known; reads are skipped (they are not
-/// operations). Best effort — `AuditLog::log` never blocks.
-fn audit_mutation(
-    user: &UserContext,
+/// Which credential authenticated this request (`/auth/me` and the audit
+/// stream use the same vocabulary).
+pub fn credential_of(gate: super::AuthGate, user: &UserContext) -> &'static str {
+    match gate {
+        super::AuthGate::Sso => "sso",
+        super::AuthGate::CoreSecret => {
+            if user.token_id == "root" {
+                "secret"
+            } else {
+                "token"
+            }
+        }
+        super::AuthGate::None => "local",
+    }
+}
+
+/// Capture the user agent (truncated) and a request id for the audit record.
+/// A caller-supplied `X-Request-Id` is reused when it is a sane token, so
+/// reverse-proxy / client correlation survives.
+fn request_meta(headers: &HeaderMap) -> (Option<String>, String) {
+    let ua = headers
+        .get(header::USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.chars().take(256).collect::<String>());
+    let request_id = headers
+        .get("x-request-id")
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty() && s.len() <= 64 && s.chars().all(|c| c.is_ascii_graphic()))
+        .unwrap_or_else(|| uuid::Uuid::new_v4().simple().to_string());
+    (ua, request_id)
+}
+
+/// Record one authenticated request: every mutation, plus the sensitive
+/// reads listed in `policy::is_sensitive_read`. Reads are otherwise skipped.
+#[allow(clippy::too_many_arguments)]
+fn audit_http(
+    user: Option<&UserContext>,
+    credential: Option<&str>,
     method: &axum::http::Method,
     path: &str,
     status: u16,
-    client_ip: Option<&str>,
+    ip: Option<&str>,
+    ua: Option<&str>,
+    request_id: &str,
 ) {
-    if matches!(
+    let is_read = matches!(
         *method,
         axum::http::Method::GET | axum::http::Method::HEAD | axum::http::Method::OPTIONS
-    ) {
+    );
+    if is_read && !policy::is_sensitive_read(method, path) {
         return;
     }
-    let line = super::audit::http_line(
-        Some(user),
-        method.as_str(),
+    super::audit::log_http(super::audit::HttpAudit {
+        user,
+        credential,
+        method: method.as_str(),
         path,
         status,
-        client_ip.unwrap_or("-"),
-    );
-    super::audit::log_line(line);
+        ip,
+        ua,
+        request_id,
+    });
+}
+
+#[allow(clippy::too_many_arguments)]
+fn audit_security(
+    event: &str,
+    outcome: &str,
+    user: Option<&UserContext>,
+    credential: Option<&str>,
+    method: &axum::http::Method,
+    path: &str,
+    status: u16,
+    ip: Option<&str>,
+    ua: Option<&str>,
+    request_id: &str,
+    detail: Option<&str>,
+) {
+    super::audit::log_security(super::audit::SecurityAudit {
+        event,
+        outcome,
+        user,
+        credential,
+        method: method.as_str(),
+        path,
+        status,
+        ip,
+        ua,
+        request_id,
+        detail,
+    });
 }
 
 /// Paths that skip the Bearer check (UI discovery + liveness).
@@ -474,22 +542,29 @@ pub async fn core_auth_middleware(
     if path == "/api/v1/branding/logo" && req.method() == axum::http::Method::GET {
         return next.run(req).await;
     }
+
+    let (ua, request_id) = request_meta(req.headers());
+    let peer_ip = peer.map(|ci| ci.0.ip());
+
     // No gate means loopback development; superd refuses that on a public bind.
     // Inject the local root identity so admin-only endpoints (SSO settings,
     // reload/shutdown) work in that mode, where nobody can authenticate.
     if gate == super::AuthGate::None {
         let user = AuthState::root_context();
         let method = req.method().clone();
-        let peer_ip = peer.map(|ci| ci.0.ip().to_string());
         let mut req = req;
         req.extensions_mut().insert(user.clone());
         let response = next.run(req).await;
-        audit_mutation(
-            &user,
+        let ip_str = peer_ip.map(|ip| ip.to_string());
+        audit_http(
+            Some(&user),
+            Some("local"),
             &method,
             &path,
             response.status().as_u16(),
-            peer_ip.as_deref(),
+            ip_str.as_deref(),
+            ua.as_deref(),
+            &request_id,
         );
         return response;
     }
@@ -497,7 +572,6 @@ pub async fn core_auth_middleware(
         return next.run(req).await;
     }
 
-    let peer_ip = peer.map(|ci| ci.0.ip());
     let throttle = super::throttle::AuthThrottle::shared();
     let query = req.uri().query().map(str::to_string);
     let query_for_auth = if path == "/ws" {
@@ -505,6 +579,9 @@ pub async fn core_auth_middleware(
     } else {
         None
     };
+    let ip_str = peer_ip.map(|ip| ip.to_string());
+    let ip_audit = ip_str.as_deref();
+    let mut fail_detail: Option<&'static str> = None;
 
     if let Some(token) = extract_token(req.headers(), query_for_auth) {
         let outcome = match gate {
@@ -515,6 +592,7 @@ pub async fn core_auth_middleware(
                     if state.secret_login_allowed().await {
                         GateOutcome::Authenticated(AuthState::root_context())
                     } else {
+                        fail_detail = Some("auth_secret login is disabled");
                         GateOutcome::Unauthorized
                     }
                 } else {
@@ -532,31 +610,83 @@ pub async fn core_auth_middleware(
                 {
                     throttle.record_success(ip);
                 }
-                if !policy::is_allowed(&user.role, req.method(), &path) {
+                let credential = credential_of(gate, &user);
+                let method = req.method().clone();
+                if !policy::is_allowed(&user.role, &method, &path) {
+                    audit_security(
+                        "auth.denied",
+                        "denied",
+                        Some(&user),
+                        Some(credential),
+                        &method,
+                        &path,
+                        403,
+                        ip_audit,
+                        ua.as_deref(),
+                        &request_id,
+                        Some("role is not allowed to perform that action"),
+                    );
                     return forbidden("this account is not allowed to perform that action");
                 }
-                let method = req.method().clone();
-                let peer_ip = peer.map(|ci| ci.0.ip().to_string());
                 let mut req = req;
                 req.extensions_mut().insert(user.clone());
                 let response = next.run(req).await;
-                audit_mutation(
-                    &user,
+                audit_http(
+                    Some(&user),
+                    Some(credential),
                     &method,
                     &path,
                     response.status().as_u16(),
-                    peer_ip.as_deref(),
+                    ip_audit,
+                    ua.as_deref(),
+                    &request_id,
                 );
                 return response;
             }
-            GateOutcome::Forbidden(reason) => return forbidden(reason),
+            GateOutcome::Forbidden(reason) => {
+                let method = req.method().clone();
+                audit_security(
+                    "auth.denied",
+                    "denied",
+                    None,
+                    None,
+                    &method,
+                    &path,
+                    403,
+                    ip_audit,
+                    ua.as_deref(),
+                    &request_id,
+                    Some(reason),
+                );
+                return forbidden(reason);
+            }
             GateOutcome::Unavailable(reason) => {
                 tracing::error!(reason = %reason, path = %path, "SSO authentication is unavailable");
+                let method = req.method().clone();
+                audit_security(
+                    "auth.unavailable",
+                    "failure",
+                    None,
+                    None,
+                    &method,
+                    &path,
+                    503,
+                    ip_audit,
+                    ua.as_deref(),
+                    &request_id,
+                    Some(&reason),
+                );
                 return service_unavailable(&reason);
             }
-            GateOutcome::Unauthorized => {}
+            GateOutcome::Unauthorized => {
+                if fail_detail.is_none() {
+                    fail_detail = Some("invalid or expired credential");
+                }
+            }
         }
     }
+
+    let method = req.method().clone();
 
     // Failed-auth lockout applies to the static secret only. Expired SSO
     // sessions are normal traffic, and counting them would lock out everyone
@@ -565,6 +695,19 @@ pub async fn core_auth_middleware(
         && let Some(ip) = peer_ip
     {
         if !throttle.allowed(ip) {
+            audit_security(
+                "auth.throttled",
+                "denied",
+                None,
+                None,
+                &method,
+                &path,
+                429,
+                ip_audit,
+                ua.as_deref(),
+                &request_id,
+                Some("too many failed auth attempts"),
+            );
             return (
                 StatusCode::TOO_MANY_REQUESTS,
                 Json(serde_json::json!({
@@ -587,6 +730,19 @@ pub async fn core_auth_middleware(
             %path,
             "query-string token ignored on REST path; send Authorization: Bearer instead"
         );
+        audit_security(
+            "auth.failed",
+            "failure",
+            None,
+            None,
+            &method,
+            &path,
+            401,
+            ip_audit,
+            ua.as_deref(),
+            &request_id,
+            Some("query-string token ignored on REST path"),
+        );
         return (
             StatusCode::UNAUTHORIZED,
             Json(serde_json::json!({
@@ -596,6 +752,19 @@ pub async fn core_auth_middleware(
         )
             .into_response();
     }
+    audit_security(
+        "auth.failed",
+        "failure",
+        None,
+        None,
+        &method,
+        &path,
+        401,
+        ip_audit,
+        ua.as_deref(),
+        &request_id,
+        Some(fail_detail.unwrap_or("missing credential")),
+    );
     unauthorized()
 }
 

@@ -287,7 +287,7 @@ async fn async_main() -> anyhow::Result<()> {
 
     let core = bootstrap(extension).await?;
 
-    // Operation audit (logs/audit.log) — written by core, best-effort.
+    // Operation audit (logs/audit.jsonl authoritative, audit.log legacy mirror).
     auth::audit::install(auth::audit::AuditLog::new(core.paths.log_dir.clone()));
 
     let config_path = root.join("conf").join("super.toml");

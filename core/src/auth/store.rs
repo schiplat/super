@@ -1072,6 +1072,12 @@ impl AuthStore {
     // ----------------------------------------------------------------- audit
 
     pub async fn audit(&self, event: AuditEvent<'_>) -> anyhow::Result<()> {
+        // Mirror into the unified JSONL stream first: even if the sqlite
+        // insert fails, the security event is still recorded in the
+        // authoritative audit trail.
+        super::audit::log_auth_event(
+            event.kind, event.sub, event.email, event.ip, event.ua, event.detail,
+        );
         sqlx::query(
             "INSERT INTO auth_events (at, kind, sub, email, ip, ua, detail) \
              VALUES (?, ?, ?, ?, ?, ?, ?)",

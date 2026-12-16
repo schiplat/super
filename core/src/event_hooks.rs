@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 /// Notify extensions and run configured OSS event hooks.
 pub fn emit(extension: &Arc<dyn Extension>, hooks: &[EventHookConfig], event: SystemEvent) {
-    crate::auth::audit::log_line(crate::auth::audit::system_event_line(&event));
+    crate::auth::audit::log_system_event(&event);
     extension.on_event(event.clone());
     dispatch(hooks, &event);
 }

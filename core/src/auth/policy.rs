@@ -65,6 +65,24 @@ pub fn is_allowed(role: &UserRole, method: &Method, path: &str) -> bool {
     rank(role) >= rank(&required_role(method, path))
 }
 
+/// Read endpoints whose response exposes security-relevant material: the
+/// credential inventory, the auth audit trail, SSO config/sessions, the
+/// exported stack config, and program logs. Reads are normally not audited;
+/// these are, so "who looked at the audit trail / token list / logs" is
+/// answerable from the audit stream.
+pub fn is_sensitive_read(method: &Method, path: &str) -> bool {
+    if *method != Method::GET {
+        return false;
+    }
+    path == "/api/v1/auth/tokens"
+        || path == "/api/v1/auth/oidc/config"
+        || path == "/api/v1/auth/oidc/sessions"
+        || path == "/api/v1/auth/oidc/audit"
+        || path.starts_with("/api/v1/auth/oidc/audit/")
+        || path == "/api/v1/stack"
+        || (path.starts_with("/api/v1/programs/") && path.ends_with("/logs"))
+}
+
 #[cfg(test)]
 #[path = "policy_tests.rs"]
 mod tests;

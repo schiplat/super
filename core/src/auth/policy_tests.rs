@@ -1,7 +1,7 @@
 //! Core RBAC: read-only for any session, mutations for Operator, admin
 //! endpoints for Admin.
 
-use super::{is_allowed, required_role};
+use super::{is_allowed, is_sensitive_read, required_role};
 use axum::http::Method;
 use common::UserRole;
 
@@ -125,4 +125,29 @@ fn token_management_is_admin_only() {
         &method("GET"),
         "/api/v1/auth/tokens"
     ));
+}
+
+#[test]
+fn sensitive_reads_cover_credentials_audit_config_and_logs() {
+    for path in [
+        "/api/v1/auth/tokens",
+        "/api/v1/auth/oidc/config",
+        "/api/v1/auth/oidc/sessions",
+        "/api/v1/auth/oidc/audit",
+        "/api/v1/auth/oidc/audit/denied",
+        "/api/v1/stack",
+        "/api/v1/programs/abc/logs",
+    ] {
+        assert!(
+            is_sensitive_read(&method("GET"), path),
+            "{path} must be audited"
+        );
+        assert!(
+            !is_sensitive_read(&method("POST"), path),
+            "non-GET {path} is a mutation, not a sensitive read"
+        );
+    }
+    assert!(!is_sensitive_read(&method("GET"), "/api/v1/programs"));
+    assert!(!is_sensitive_read(&method("GET"), "/api/v1/events"));
+    assert!(!is_sensitive_read(&method("GET"), "/api/v1/auth/me"));
 }
