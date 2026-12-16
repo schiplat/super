@@ -113,6 +113,11 @@ const router = createRouter({
           component: () => import('@/views/ApiTokens.vue'),
         },
         {
+          path: 'settings/audit',
+          name: 'Audit',
+          component: () => import('@/views/Audit.vue'),
+        },
+        {
           path: 'settings/branding',
           name: 'Branding',
           component: () => import('@/views/Branding.vue'),

@@ -12,6 +12,7 @@ import {
   Moon,
   PanelLeft,
   RefreshCw,
+  ScrollText,
   ShieldCheck,
   Sun,
 } from 'lucide-vue-next';
@@ -108,6 +109,11 @@ const settingsNav = computed(() => {
       to: '/settings/tokens',
       label: 'API Tokens',
       icon: KeyRound,
+    },
+    {
+      to: '/settings/audit',
+      label: 'Audit',
+      icon: ScrollText,
     },
     {
       to: '/settings/branding',

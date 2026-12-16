@@ -50,6 +50,7 @@ const settings = computed(() => {
   const items = [
     { label: 'SSO', to: '/settings/sso' },
     { label: 'API Tokens', to: '/settings/tokens' },
+    { label: 'Audit', to: '/settings/audit' },
     { label: 'Branding', to: '/settings/branding' },
   ]
   if (caps.notify) items.splice(1, 0, { label: 'Notifications', to: '/settings/notify' })
