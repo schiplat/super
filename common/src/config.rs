@@ -61,6 +61,9 @@ pub struct ServerConfig {
     pub storage: StorageSection,
     #[serde(default)]
     pub logging: LoggingSection,
+    /// Operation audit stream settings (`logs/audit.jsonl`).
+    #[serde(default)]
+    pub audit: AuditSection,
     // Child process log settings
     #[serde(default)]
     pub child_logging: ChildLoggingSection,
@@ -290,6 +293,52 @@ impl Default for LoggingSection {
             log_level: default_log_level(),
             log_max_mb: default_log_max_mb(),
             log_backups: default_log_backups(),
+        }
+    }
+}
+
+fn default_audit_retention_days() -> u64 {
+    180
+}
+
+fn default_audit_max_file_mb() -> u64 {
+    50
+}
+
+/// `[audit]` — operation audit stream (`logs/audit.jsonl`).
+///
+/// Every record is chained (`seq` / `prev_hash` / `hash`) so edits or
+/// deletions are detectable; setting an HMAC key upgrades the chain from
+/// unkeyed SHA-256 (tamper-evident) to keyed HMAC-SHA256 (tamper-resistant
+/// for anyone without the key).
+#[derive(Debug, Deserialize, Clone)]
+pub struct AuditSection {
+    /// Days to keep rotated audit files. `0` keeps them forever.
+    #[serde(default = "default_audit_retention_days")]
+    pub retention_days: u64,
+    /// Rotate `audit.jsonl` / `audit.log` once they reach this size (MB).
+    #[serde(default = "default_audit_max_file_mb")]
+    pub max_file_mb: u64,
+    /// Audit directory override. Absolute, or relative to the instance root.
+    /// Defaults to `[storage].log_dir` (`<root>/logs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dir: Option<PathBuf>,
+    /// Optional HMAC-SHA256 key for keyed chain authentication.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hmac_key: Option<String>,
+    /// Optional file holding the HMAC key (takes precedence over `hmac_key`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hmac_key_file: Option<PathBuf>,
+}
+
+impl Default for AuditSection {
+    fn default() -> Self {
+        Self {
+            retention_days: default_audit_retention_days(),
+            max_file_mb: default_audit_max_file_mb(),
+            dir: None,
+            hmac_key: None,
+            hmac_key_file: None,
         }
     }
 }

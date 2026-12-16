@@ -1,39 +1,119 @@
 //! Operation audit: the authoritative structured stream is
-//! `<log_dir>/audit.jsonl` (one JSON object per line). A legacy
-//! human-readable `<log_dir>/audit.log` is mirrored for one release so
+//! `<audit_dir>/audit.jsonl` (one JSON object per line). A legacy
+//! human-readable `<audit_dir>/audit.log` is mirrored for one release so
 //! existing tailers keep working.
 //!
 //! Record shape (schema 1):
 //! `{"schema":1,"ts":"<RFC3339 with offset>","event":"…","outcome":"…",
-//!   "actor":{…},"ip":"…","ua":"…","request_id":"…","method":"…","path":"…",
-//!   "status":200,"detail":"…","sub":"…","email":"…","program":"…"}`
+//!   "seq":42,"prev_hash":"…","hash":"…","hmac":"…","actor":{…},"ip":"…",
+//!   "ua":"…","request_id":"…","method":"…","path":"…","status":200,
+//!   "detail":"…","sub":"…","email":"…","program":"…"}`
 //!
 //! `outcome` is one of `success`, `failure`, `denied`, `warning`, `error`,
-//! `info`. Every record carries `schema`, `ts` (local time with offset) and
-//! `event`; the remaining fields are event-specific and omitted when absent.
+//! `info`. Every record carries `schema`, `ts` (local time with offset),
+//! `event`, `seq`, `prev_hash` and `hash`; the remaining fields are
+//! event-specific and omitted when absent.
+//!
+//! Tamper evidence: `hash = SHA-256(prev_hash + "\n" + canonical_json(record
+//! without hash/hmac))`, and `prev_hash` is the previous record's `hash`
+//! (genesis = 64 zeros). Setting `[audit].hmac_key` adds `hmac =
+//! HMAC-SHA256(key, hash)`, which also resists recomputation by someone who
+//! can write the file but does not hold the key.
 //!
 //! Writes go through a bounded background queue so a slow disk never becomes
-//! an availability lever. `flush()` waits for the queue to drain (used by
-//! tests and by callers that need a durable point-in-time barrier).
+//! an availability lever. Security/domain events (`auth.*`, startup/shutdown)
+//! are *critical*: they wait for queue space and fsync, so they are not
+//! dropped under load. `flush()` waits for the queue to drain.
 
 use std::fs::{File, OpenOptions};
-use std::io::Write;
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::sync::mpsc::{self, SyncSender, TrySendError};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use common::config::AuditSection;
 use common::{ProgramConfig, SystemEvent, UserContext};
+use hmac::{Hmac, KeyInit, Mac};
 use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
 
 /// Version of the JSONL record shape.
 pub const SCHEMA_VERSION: u32 = 1;
 
+/// `prev_hash` of the first record in a chain segment.
+pub fn genesis_hash() -> String {
+    "0".repeat(64)
+}
+
+type HmacSha256 = Hmac<Sha256>;
+
+/// Resolved audit writer settings (`[audit]` + instance paths).
+#[derive(Debug, Clone)]
+pub struct AuditConfig {
+    pub dir: PathBuf,
+    /// Days to keep rotated files; `0` keeps them forever.
+    pub retention_days: u64,
+    /// Rotate a file once it reaches this size (bytes); `0` disables rotation.
+    pub max_file_bytes: u64,
+    /// Optional HMAC-SHA256 key for keyed chain authentication.
+    pub hmac_key: Option<Vec<u8>>,
+}
+
+impl AuditConfig {
+    /// Defaults pointed at one directory (tests, embedders).
+    pub fn for_dir(dir: PathBuf) -> Self {
+        Self {
+            dir,
+            retention_days: 180,
+            max_file_bytes: 50 * 1024 * 1024,
+            hmac_key: None,
+        }
+    }
+
+    /// Resolve `[audit]` against the instance root and default log directory.
+    pub fn resolve(log_dir: &Path, root: &Path, section: &AuditSection) -> anyhow::Result<Self> {
+        let dir = match &section.dir {
+            Some(dir) => common::resolve_storage_path(root, dir),
+            None => log_dir.to_path_buf(),
+        };
+        let max_file_bytes = section.max_file_mb.max(1).saturating_mul(1024 * 1024);
+        let hmac_key = if let Some(file) = &section.hmac_key_file {
+            let path = common::resolve_storage_path(root, file);
+            let content = std::fs::read_to_string(&path).map_err(|e| {
+                anyhow::anyhow!(
+                    "cannot read [audit].hmac_key_file {}: {e}",
+                    path.display()
+                )
+            })?;
+            let key = content.trim().to_string();
+            if key.is_empty() {
+                anyhow::bail!("[audit].hmac_key_file {} is empty", path.display());
+            }
+            Some(key.into_bytes())
+        } else {
+            section
+                .hmac_key
+                .as_ref()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .map(String::into_bytes)
+        };
+        Ok(Self {
+            dir,
+            retention_days: section.retention_days,
+            max_file_bytes,
+            hmac_key,
+        })
+    }
+}
+
 enum Msg {
     Line {
-        json: String,
+        record: Value,
         legacy: Option<String>,
+        critical: bool,
     },
     Flush(SyncSender<()>),
 }
@@ -43,66 +123,24 @@ pub struct AuditLog {
     tx: SyncSender<Msg>,
 }
 
-fn open_append(path: &Path) -> Option<File> {
-    match OpenOptions::new().create(true).append(true).open(path) {
-        Ok(file) => Some(file),
-        Err(e) => {
-            eprintln!("[audit] open {} failed: {e}", path.display());
-            None
-        }
-    }
-}
-
 impl AuditLog {
-    /// Start the background writer for `<log_dir>/audit.jsonl` (authoritative)
-    /// and `<log_dir>/audit.log` (legacy mirror).
-    pub fn new(log_dir: PathBuf) -> Self {
+    /// Start the background writer for `<dir>/audit.jsonl` (authoritative)
+    /// and `<dir>/audit.log` (legacy mirror).
+    pub fn new(config: AuditConfig) -> Self {
         let (tx, rx) = mpsc::sync_channel::<Msg>(10_240);
         let _ = thread::Builder::new()
             .name("audit-writer".into())
             .spawn(move || {
-                if let Err(e) = std::fs::create_dir_all(&log_dir) {
-                    eprintln!("[audit] cannot create {}: {e}", log_dir.display());
+                let Some(mut writer) = Writer::new(config) else {
                     return;
-                }
-                let jsonl_path = log_dir.join("audit.jsonl");
-                let legacy_path = log_dir.join("audit.log");
-                let mut jsonl_file = open_append(&jsonl_path);
-                let mut legacy_file = open_append(&legacy_path);
+                };
                 while let Ok(msg) = rx.recv() {
                     match msg {
-                        Msg::Line { json, legacy } => {
-                            if jsonl_file.is_none() {
-                                jsonl_file = open_append(&jsonl_path);
-                            }
-                            if let Some(file) = jsonl_file.as_mut() {
-                                if let Err(e) = writeln!(file, "{json}") {
-                                    eprintln!(
-                                        "[audit] write {} failed: {e}",
-                                        jsonl_path.display()
-                                    );
-                                    jsonl_file = None;
-                                }
-                            } else {
-                                eprintln!("[audit] open {} failed", jsonl_path.display());
-                            }
-                            if let Some(line) = legacy {
-                                if legacy_file.is_none() {
-                                    legacy_file = open_append(&legacy_path);
-                                }
-                                if let Some(file) = legacy_file.as_mut() {
-                                    if let Err(e) = writeln!(file, "{line}") {
-                                        eprintln!(
-                                            "[audit] write {} failed: {e}",
-                                            legacy_path.display()
-                                        );
-                                        legacy_file = None;
-                                    }
-                                } else {
-                                    eprintln!("[audit] open {} failed", legacy_path.display());
-                                }
-                            }
-                        }
+                        Msg::Line {
+                            record,
+                            legacy,
+                            critical,
+                        } => writer.write(record, legacy, critical),
                         Msg::Flush(ack) => {
                             let _ = ack.send(());
                         }
@@ -113,15 +151,48 @@ impl AuditLog {
     }
 
     /// Enqueue one record. Never blocks; a full queue drops the line with a
-    /// stderr trace (P2 makes critical events wait for space instead).
-    pub fn log(&self, json: String, legacy: Option<String>) {
-        match self.tx.try_send(Msg::Line { json, legacy }) {
+    /// stderr trace (use `log_critical` for events that must not be lost).
+    pub fn log(&self, record: Value, legacy: Option<String>) {
+        match self.tx.try_send(Msg::Line {
+            record,
+            legacy,
+            critical: false,
+        }) {
             Ok(()) => {}
             Err(TrySendError::Full(_)) => {
                 eprintln!("[audit] buffer full; dropping audit line")
             }
             Err(TrySendError::Disconnected(_)) => {
                 eprintln!("[audit] writer stopped; dropping audit line")
+            }
+        }
+    }
+
+    /// Enqueue a critical record: waits up to 2s for queue space and is
+    /// fsynced by the writer, so security/domain events survive a slow disk
+    /// and are not silently dropped.
+    pub fn log_critical(&self, record: Value, legacy: Option<String>) {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut msg = Msg::Line {
+            record,
+            legacy,
+            critical: true,
+        };
+        loop {
+            match self.tx.try_send(msg) {
+                Ok(()) => return,
+                Err(TrySendError::Full(returned)) => {
+                    if Instant::now() >= deadline {
+                        eprintln!("[audit] buffer full; critical audit line timed out");
+                        return;
+                    }
+                    msg = returned;
+                    thread::sleep(Duration::from_millis(5));
+                }
+                Err(TrySendError::Disconnected(_)) => {
+                    eprintln!("[audit] writer stopped; dropping critical audit line");
+                    return;
+                }
             }
         }
     }
@@ -152,8 +223,383 @@ pub fn flush() {
 
 fn emit(record: Value, legacy: Option<String>) {
     if let Some(log) = GLOBAL.get() {
-        log.log(record.to_string(), legacy);
+        log.log(record, legacy);
     }
+}
+
+fn emit_critical(record: Value, legacy: Option<String>) {
+    if let Some(log) = GLOBAL.get() {
+        log.log_critical(record, legacy);
+    }
+}
+
+// ------------------------------------------------------------------ writer
+
+struct Writer {
+    jsonl_path: PathBuf,
+    legacy_path: PathBuf,
+    jsonl_file: Option<File>,
+    legacy_file: Option<File>,
+    jsonl_size: u64,
+    legacy_size: u64,
+    seq: u64,
+    prev_hash: String,
+    hmac_key: Option<Vec<u8>>,
+    max_file_bytes: u64,
+    retention_days: u64,
+    last_prune_secs: u64,
+}
+
+impl Writer {
+    fn new(config: AuditConfig) -> Option<Self> {
+        if let Err(e) = std::fs::create_dir_all(&config.dir) {
+            eprintln!("[audit] cannot create {}: {e}", config.dir.display());
+            return None;
+        }
+        let jsonl_path = config.dir.join("audit.jsonl");
+        let legacy_path = config.dir.join("audit.log");
+        let jsonl_file = open_append(&jsonl_path);
+        let legacy_file = open_append(&legacy_path);
+        restrict_permissions(&jsonl_path);
+        restrict_permissions(&legacy_path);
+        let jsonl_size = file_len(&jsonl_path);
+        let legacy_size = file_len(&legacy_path);
+        let (seq, prev_hash) = load_chain_state(&jsonl_path);
+        prune_rotated(&config.dir, config.retention_days);
+        Some(Self {
+            jsonl_path,
+            legacy_path,
+            jsonl_file,
+            legacy_file,
+            jsonl_size,
+            legacy_size,
+            seq,
+            prev_hash,
+            hmac_key: config.hmac_key,
+            max_file_bytes: config.max_file_bytes,
+            retention_days: config.retention_days,
+            last_prune_secs: unix_secs(),
+        })
+    }
+
+    fn write(&mut self, record: Value, legacy: Option<String>, critical: bool) {
+        self.maybe_prune();
+        if self.max_file_bytes > 0 && self.jsonl_size >= self.max_file_bytes {
+            rotate_file(&self.jsonl_path, &mut self.jsonl_file, &mut self.jsonl_size);
+        }
+        let (line, hash) = seal_record(
+            self.seq,
+            &self.prev_hash,
+            self.hmac_key.as_deref(),
+            record,
+        );
+        self.seq += 1;
+        self.prev_hash = hash;
+        self.write_jsonl(&line, critical);
+        if let Some(legacy_line) = legacy {
+            if self.max_file_bytes > 0 && self.legacy_size >= self.max_file_bytes {
+                rotate_file(&self.legacy_path, &mut self.legacy_file, &mut self.legacy_size);
+            }
+            self.write_legacy(&legacy_line);
+        }
+    }
+
+    fn write_jsonl(&mut self, line: &str, critical: bool) {
+        if self.jsonl_file.is_none() {
+            self.jsonl_file = open_append(&self.jsonl_path);
+        }
+        let Some(file) = self.jsonl_file.as_mut() else {
+            eprintln!("[audit] open {} failed", self.jsonl_path.display());
+            return;
+        };
+        let mut buf = String::with_capacity(line.len() + 1);
+        buf.push_str(line);
+        buf.push('\n');
+        match file.write_all(buf.as_bytes()) {
+            Ok(()) => {
+                self.jsonl_size = self.jsonl_size.saturating_add(buf.len() as u64);
+                if critical && let Err(e) = file.sync_data() {
+                    eprintln!("[audit] sync {} failed: {e}", self.jsonl_path.display());
+                }
+            }
+            Err(e) => {
+                eprintln!("[audit] write {} failed: {e}", self.jsonl_path.display());
+                self.jsonl_file = None;
+            }
+        }
+    }
+
+    fn write_legacy(&mut self, line: &str) {
+        if self.legacy_file.is_none() {
+            self.legacy_file = open_append(&self.legacy_path);
+        }
+        let Some(file) = self.legacy_file.as_mut() else {
+            eprintln!("[audit] open {} failed", self.legacy_path.display());
+            return;
+        };
+        let mut buf = String::with_capacity(line.len() + 1);
+        buf.push_str(line);
+        buf.push('\n');
+        match file.write_all(buf.as_bytes()) {
+            Ok(()) => {
+                self.legacy_size = self.legacy_size.saturating_add(buf.len() as u64);
+            }
+            Err(e) => {
+                eprintln!("[audit] write {} failed: {e}", self.legacy_path.display());
+                self.legacy_file = None;
+            }
+        }
+    }
+
+    fn maybe_prune(&mut self) {
+        let now = unix_secs();
+        if now.saturating_sub(self.last_prune_secs) < 3600 {
+            return;
+        }
+        let dir = self
+            .jsonl_path
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_default();
+        prune_rotated(&dir, self.retention_days);
+        self.last_prune_secs = now;
+    }
+}
+
+fn unix_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+fn file_len(path: &Path) -> u64 {
+    std::fs::metadata(path).map(|m| m.len()).unwrap_or(0)
+}
+
+fn open_append(path: &Path) -> Option<File> {
+    let mut opts = OpenOptions::new();
+    opts.create(true).append(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    match opts.open(path) {
+        Ok(file) => Some(file),
+        Err(e) => {
+            eprintln!("[audit] open {} failed: {e}", path.display());
+            None
+        }
+    }
+}
+
+#[cfg(unix)]
+fn restrict_permissions(path: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+}
+
+#[cfg(not(unix))]
+fn restrict_permissions(_path: &Path) {}
+
+/// Rotated sibling name: `audit.jsonl.<UTC timestamp>` (plus a counter if the
+/// same second collides).
+fn rotated_path(active: &Path) -> PathBuf {
+    let name = active
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let stamp = chrono::Utc::now().format("%Y%m%dT%H%M%SZ");
+    let mut candidate = active.with_file_name(format!("{name}.{stamp}"));
+    let mut n = 1;
+    while candidate.exists() {
+        candidate = active.with_file_name(format!("{name}.{stamp}.{n}"));
+        n += 1;
+    }
+    candidate
+}
+
+fn rotate_file(active: &Path, file: &mut Option<File>, size: &mut u64) {
+    *file = None;
+    if active.exists() {
+        let rotated = rotated_path(active);
+        match std::fs::rename(active, &rotated) {
+            Ok(()) => restrict_permissions(&rotated),
+            Err(e) => eprintln!("[audit] rotate {} failed: {e}", active.display()),
+        }
+    }
+    *size = 0;
+    *file = open_append(active);
+    restrict_permissions(active);
+}
+
+/// Delete rotated files (`audit.jsonl.<…>` / `audit.log.<…>`) older than the
+/// retention window. Active files are never touched.
+fn prune_rotated(dir: &Path, retention_days: u64) {
+    if retention_days == 0 {
+        return;
+    }
+    let Some(cutoff) = SystemTime::now()
+        .checked_sub(Duration::from_secs(retention_days.saturating_mul(86_400)))
+    else {
+        return;
+    };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if !(name.starts_with("audit.jsonl.") || name.starts_with("audit.log.")) {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        if !meta.is_file() {
+            continue;
+        }
+        if let Ok(modified) = meta.modified()
+            && modified < cutoff
+        {
+            let path = entry.path();
+            if let Err(e) = std::fs::remove_file(&path) {
+                eprintln!("[audit] remove expired {} failed: {e}", path.display());
+            }
+        }
+    }
+}
+
+/// Resume the chain from the last valid record of an existing file. A
+/// pre-chain (schema-1, no `seq`/`hash`) tail starts a fresh chain segment;
+/// a corrupt tail walks back to the previous valid record so the corruption
+/// stays visible to verification.
+fn load_chain_state(path: &Path) -> (u64, String) {
+    let genesis = genesis_hash();
+    let Ok(mut file) = File::open(path) else {
+        return (1, genesis);
+    };
+    let len = file.metadata().map(|m| m.len()).unwrap_or(0);
+    if len == 0 {
+        return (1, genesis);
+    }
+    let start = len.saturating_sub(256 * 1024);
+    if file.seek(SeekFrom::Start(start)).is_err() {
+        return (1, genesis);
+    }
+    let mut buf = Vec::new();
+    if file.read_to_end(&mut buf).is_err() {
+        return (1, genesis);
+    }
+    let text = String::from_utf8_lossy(&buf);
+    let mut lines = text.lines();
+    if start > 0 {
+        // Drop the first (likely partial) line when we started mid-file.
+        lines.next();
+    }
+    for line in lines.rev() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        match serde_json::from_str::<Value>(trimmed) {
+            Ok(v) => {
+                if let (Some(seq), Some(hash)) = (
+                    v.get("seq").and_then(Value::as_u64),
+                    v.get("hash").and_then(Value::as_str),
+                ) {
+                    return (seq + 1, hash.to_string());
+                }
+                // Pre-chain record: start a new segment after it.
+                return (1, genesis);
+            }
+            Err(_) => continue,
+        }
+    }
+    (1, genesis)
+}
+
+// ------------------------------------------------------------- record shape
+
+/// Deterministic JSON serialization (object keys sorted) used for hashing.
+pub fn canonical_json(value: &Value) -> String {
+    let mut out = String::new();
+    write_canonical(value, &mut out);
+    out
+}
+
+fn write_canonical(value: &Value, out: &mut String) {
+    match value {
+        Value::Object(map) => {
+            let mut keys: Vec<&String> = map.keys().collect();
+            keys.sort();
+            out.push('{');
+            for (i, key) in keys.into_iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                out.push_str(&serde_json::to_string(key).unwrap_or_default());
+                out.push(':');
+                write_canonical(&map[key], out);
+            }
+            out.push('}');
+        }
+        Value::Array(items) => {
+            out.push('[');
+            for (i, item) in items.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                write_canonical(item, out);
+            }
+            out.push(']');
+        }
+        other => out.push_str(&other.to_string()),
+    }
+}
+
+/// `SHA-256(prev_hash + "\n" + canonical_json(record without hash/hmac))`.
+pub fn compute_hash(prev_hash: &str, record: &Value) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(prev_hash.as_bytes());
+    hasher.update(b"\n");
+    hasher.update(canonical_json(record).as_bytes());
+    hex::encode(hasher.finalize())
+}
+
+/// `HMAC-SHA256(key, hash)` as lowercase hex.
+pub fn compute_hmac(key: &[u8], hash: &str) -> String {
+    let mut mac =
+        HmacSha256::new_from_slice(key).expect("HMAC-SHA256 accepts keys of any length");
+    mac.update(hash.as_bytes());
+    hex::encode(mac.finalize().into_bytes())
+}
+
+/// Add `seq`, `prev_hash`, `hash` (and `hmac` when keyed) to a record.
+/// Returns the serialized line and its `hash` (the next record's `prev_hash`).
+pub fn seal_record(
+    seq: u64,
+    prev_hash: &str,
+    hmac_key: Option<&[u8]>,
+    record: Value,
+) -> (String, String) {
+    let mut obj = match record {
+        Value::Object(map) => map,
+        _ => Map::new(),
+    };
+    obj.remove("hash");
+    obj.remove("hmac");
+    obj.insert("seq".into(), json!(seq));
+    obj.insert("prev_hash".into(), json!(prev_hash));
+    let body = Value::Object(obj.clone());
+    let hash = compute_hash(prev_hash, &body);
+    obj.insert("hash".into(), json!(hash));
+    if let Some(key) = hmac_key {
+        let tag = compute_hmac(key, &hash);
+        obj.insert("hmac".into(), json!(tag));
+    }
+    (Value::Object(obj).to_string(), hash)
 }
 
 /// RFC3339 timestamp with the local UTC offset (e.g. `2026-12-17T10:22:33.123+08:00`).
@@ -333,6 +779,7 @@ pub fn auth_event_record(
     Value::Object(obj)
 }
 
+/// Auth/domain events are critical: they wait for queue space and are fsynced.
 pub fn log_auth_event(
     kind: &str,
     sub: Option<&str>,
@@ -341,14 +788,15 @@ pub fn log_auth_event(
     ua: Option<&str>,
     detail: Option<&str>,
 ) {
-    emit(
+    emit_critical(
         auth_event_record(kind, sub, email, ip, ua, detail),
         None,
     );
 }
 
 /// System lifecycle event → structured record (`system.*`) plus its legacy
-/// `[SYSTEM] …` line.
+/// `[SYSTEM] …` line. Startup/shutdown are critical; process events are
+/// best-effort.
 pub fn system_record(event: &SystemEvent) -> (Value, String) {
     let (name, program, outcome, detail) = match event {
         SystemEvent::ProcessStarted {
@@ -443,7 +891,14 @@ pub fn system_record(event: &SystemEvent) -> (Value, String) {
 
 pub fn log_system_event(event: &SystemEvent) {
     let (record, legacy) = system_record(event);
-    emit(record, Some(legacy));
+    if matches!(
+        event,
+        SystemEvent::SystemStartup { .. } | SystemEvent::SystemShutdown
+    ) {
+        emit_critical(record, Some(legacy));
+    } else {
+        emit(record, Some(legacy));
+    }
 }
 
 /// One HTTP mutation line, mirroring the historical plugin format:
@@ -523,19 +978,30 @@ mod tests {
         }
     }
 
-    #[test]
-    fn http_record_is_structured_jsonl_with_legacy_mirror() {
-        let rec = HttpAudit {
+    fn read_records(dir: &Path, file: &str) -> Vec<Value> {
+        std::fs::read_to_string(dir.join(file))
+            .unwrap_or_default()
+            .lines()
+            .map(|line| serde_json::from_str(line).expect("valid jsonl record"))
+            .collect()
+    }
+
+    fn http_record_for(path: &str) -> (Value, Option<String>) {
+        http_record(&HttpAudit {
             user: Some(&user()),
             credential: Some("token"),
             method: "POST",
-            path: "/api/v1/programs/x/start",
+            path,
             status: 200,
             ip: Some("10.0.0.1"),
             ua: Some("curl/8"),
             request_id: "req-1",
-        };
-        let (record, legacy) = http_record(&rec);
+        })
+    }
+
+    #[test]
+    fn http_record_is_structured_jsonl_with_legacy_mirror() {
+        let (record, legacy) = http_record_for("/api/v1/programs/x/start");
         assert_eq!(record["schema"], 1);
         assert_eq!(record["event"], "http.request");
         assert_eq!(record["outcome"], "success");
@@ -641,29 +1107,147 @@ mod tests {
     #[test]
     fn writer_dual_writes_and_flushes() {
         let dir = tempfile::tempdir().unwrap();
-        let log = AuditLog::new(dir.path().to_path_buf());
-        let rec = HttpAudit {
-            user: Some(&user()),
-            credential: Some("secret"),
-            method: "POST",
-            path: "/api/v1/stack",
-            status: 200,
-            ip: Some("127.0.0.1"),
-            ua: None,
-            request_id: "req-4",
-        };
-        let (record, legacy) = http_record(&rec);
-        log.log(record.to_string(), legacy);
+        let log = AuditLog::new(AuditConfig::for_dir(dir.path().to_path_buf()));
+        let (record, legacy) = http_record_for("/api/v1/stack");
+        log.log(record, legacy);
         log.flush();
 
-        let jsonl = std::fs::read_to_string(dir.path().join("audit.jsonl")).unwrap();
-        let line = jsonl.lines().next().expect("one jsonl record");
-        let parsed: Value = serde_json::from_str(line).unwrap();
-        assert_eq!(parsed["event"], "http.request");
-        assert_eq!(parsed["request_id"], "req-4");
+        let records = read_records(dir.path(), "audit.jsonl");
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0]["event"], "http.request");
+        assert_eq!(records[0]["request_id"], "req-1");
+        assert_eq!(records[0]["seq"], 1);
+        assert_eq!(records[0]["prev_hash"], genesis_hash());
+        assert!(records[0]["hash"].as_str().unwrap().len() == 64);
+        assert!(records[0].get("hmac").is_none());
 
         let legacy = std::fs::read_to_string(dir.path().join("audit.log")).unwrap();
         assert!(legacy.contains("Action=POST"));
         assert!(legacy.contains("Path=/api/v1/stack"));
+    }
+
+    #[test]
+    fn chain_links_records_and_hmac_verifies() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = b"audit-hmac-key".to_vec();
+        let log = AuditLog::new(AuditConfig {
+            hmac_key: Some(key.clone()),
+            ..AuditConfig::for_dir(dir.path().to_path_buf())
+        });
+        for i in 0..3 {
+            let (record, legacy) = http_record_for(&format!("/api/v1/stack/{i}"));
+            log.log(record, legacy);
+        }
+        log.flush();
+
+        let records = read_records(dir.path(), "audit.jsonl");
+        assert_eq!(records.len(), 3);
+        let mut prev = genesis_hash();
+        for (i, record) in records.iter().enumerate() {
+            assert_eq!(record["seq"], (i + 1) as u64);
+            assert_eq!(record["prev_hash"], prev);
+            let mut stripped = record.clone();
+            stripped.as_object_mut().unwrap().remove("hash");
+            stripped.as_object_mut().unwrap().remove("hmac");
+            let expected = compute_hash(&prev, &stripped);
+            assert_eq!(record["hash"], expected);
+            let expected_hmac = compute_hmac(&key, &expected);
+            assert_eq!(record["hmac"], expected_hmac);
+            prev = expected;
+        }
+    }
+
+    #[test]
+    fn rotation_splits_files_and_chain_continues() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = AuditLog::new(AuditConfig {
+            max_file_bytes: 300,
+            ..AuditConfig::for_dir(dir.path().to_path_buf())
+        });
+        for i in 0..6 {
+            let (record, legacy) = http_record_for(&format!("/api/v1/stack/{i}"));
+            log.log(record, legacy);
+        }
+        log.flush();
+
+        let rotated: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.starts_with("audit.jsonl."))
+            .collect();
+        assert!(!rotated.is_empty(), "size threshold must rotate the file");
+
+        // Active file continues the sequence from the rotated segment.
+        let active = read_records(dir.path(), "audit.jsonl");
+        assert!(!active.is_empty());
+        let first = &active[0];
+        assert!(first["seq"].as_u64().unwrap() > 1);
+        assert_ne!(first["prev_hash"], genesis_hash());
+    }
+
+    #[test]
+    fn resume_continues_chain_after_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let last_hash;
+        {
+            let log = AuditLog::new(AuditConfig::for_dir(dir.path().to_path_buf()));
+            for i in 0..2 {
+                let (record, legacy) = http_record_for(&format!("/api/v1/stack/{i}"));
+                log.log(record, legacy);
+            }
+            log.flush();
+            let records = read_records(dir.path(), "audit.jsonl");
+            last_hash = records[1]["hash"].as_str().unwrap().to_string();
+        }
+
+        let log = AuditLog::new(AuditConfig::for_dir(dir.path().to_path_buf()));
+        let (record, legacy) = http_record_for("/api/v1/stack/resumed");
+        log.log(record, legacy);
+        log.flush();
+
+        let records = read_records(dir.path(), "audit.jsonl");
+        assert_eq!(records.len(), 3);
+        assert_eq!(records[2]["seq"], 3);
+        assert_eq!(records[2]["prev_hash"], last_hash);
+    }
+
+    #[test]
+    fn pre_chain_tail_starts_a_fresh_segment() {
+        let dir = tempfile::tempdir().unwrap();
+        // A schema-1 record without chain fields (written before P2).
+        std::fs::write(
+            dir.path().join("audit.jsonl"),
+            "{\"event\":\"http.request\",\"schema\":1}\n",
+        )
+        .unwrap();
+        let log = AuditLog::new(AuditConfig::for_dir(dir.path().to_path_buf()));
+        let (record, legacy) = http_record_for("/api/v1/stack");
+        log.log(record, legacy);
+        log.flush();
+
+        let records = read_records(dir.path(), "audit.jsonl");
+        assert_eq!(records.len(), 2);
+        assert_eq!(records[1]["seq"], 1);
+        assert_eq!(records[1]["prev_hash"], genesis_hash());
+    }
+
+    #[test]
+    fn rotated_files_are_owner_only() {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let dir = tempfile::tempdir().unwrap();
+            let log = AuditLog::new(AuditConfig::for_dir(dir.path().to_path_buf()));
+            let (record, legacy) = http_record_for("/api/v1/stack");
+            log.log(record, legacy);
+            log.flush();
+            let mode = std::fs::metadata(dir.path().join("audit.jsonl"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777;
+            assert_eq!(mode, 0o600);
+        }
     }
 }

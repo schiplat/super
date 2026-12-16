@@ -34,6 +34,7 @@ jsonwebtoken = { workspace = true }
 url = { workspace = true }
 
 sha2 = "0.11"
+hmac = "0.13"
 hex = "0.4"
 tempfile = "3.8"
 hostname = "0.4"

@@ -4,7 +4,7 @@
 use common::{RoleRule, RuleMatch, SsoConfig, UserRole};
 use super_core::auth::AuthStore;
 use super_core::auth::store::{
-    AuditEvent, NewApiToken, NewSession, PendingAuth, SECRET_GRACE_SECS,
+    AUDIT_RETENTION_SECS, AuditEvent, NewApiToken, NewSession, PendingAuth, SECRET_GRACE_SECS,
 };
 
 fn now() -> u64 {
@@ -283,7 +283,10 @@ async fn audit_round_trip_and_retention() {
     assert_eq!(rows[0].sub.as_deref(), Some("u1"));
 
     // A "now" far enough ahead makes the row older than the retention window.
-    let removed = store.prune_audit(now() + 31 * 24 * 60 * 60).await.unwrap();
+    let removed = store
+        .prune_audit(now() + AUDIT_RETENTION_SECS + 1)
+        .await
+        .unwrap();
     assert_eq!(removed, 1);
     assert!(store.list_audit(10, 0).await.unwrap().is_empty());
 }

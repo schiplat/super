@@ -288,7 +288,12 @@ async fn async_main() -> anyhow::Result<()> {
     let core = bootstrap(extension).await?;
 
     // Operation audit (logs/audit.jsonl authoritative, audit.log legacy mirror).
-    auth::audit::install(auth::audit::AuditLog::new(core.paths.log_dir.clone()));
+    let audit_config = auth::audit::AuditConfig::resolve(
+        &core.paths.log_dir,
+        &core.paths.root,
+        &core.config.audit,
+    )?;
+    auth::audit::install(auth::audit::AuditLog::new(audit_config));
 
     let config_path = root.join("conf").join("super.toml");
     // Failed-auth throttling for the single core gate.

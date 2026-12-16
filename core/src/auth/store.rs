@@ -27,9 +27,10 @@ pub const MAX_PENDING: i64 = 256;
 pub const MAX_CLI_PENDING: i64 = 128;
 /// How long the previous client secret stays usable after rotation.
 pub const SECRET_GRACE_SECS: u64 = 15 * 60;
-/// Audit retention.
-pub const AUDIT_RETENTION_SECS: u64 = 30 * 24 * 60 * 60;
-pub const AUDIT_MAX_ROWS: i64 = 50_000;
+/// Audit retention: 180 days / 500k rows (kept in line with the JSONL
+/// stream's default retention).
+pub const AUDIT_RETENTION_SECS: u64 = 180 * 24 * 60 * 60;
+pub const AUDIT_MAX_ROWS: i64 = 500_000;
 
 #[derive(Clone)]
 pub struct AuthStore {
