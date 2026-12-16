@@ -103,6 +103,13 @@ CLI overrides: `--daemon` / `--foreground` / `--pidfile <PATH>`. See [Config ref
 | [`super token list\|create\|revoke`](#authentication) | — | Manage named API tokens (`su_…`, per-token role, optional expiry) |
 | [`super auth sso status\|enable\|secret\|test\|disable`](#authentication) | — | Configure OIDC SSO from the CLI |
 
+### Audit
+
+| Command | Alias | Description |
+| :--- | :--- | :--- |
+| [`super audit verify`](#audit-verify) | — | Verify the audit stream hash chain / HMAC offline |
+| [`super audit export`](#audit-export) | — | Export filtered audit records as NDJSON (Admin API) |
+
 ## Runtime & Monitoring
 
 ### `list`
@@ -537,6 +544,48 @@ curl -X POST http://127.0.0.1:9002/api/v1/auth/tokens \
 
 curl -H "Authorization: Bearer su_..." http://127.0.0.1:9002/api/v1/programs
 ```
+
+## Audit
+
+Admin-only operation audit stream (`logs/audit.jsonl`). See [Operation Audit](/docs/05-advanced-management/operation-audit/).
+
+### `audit verify`
+
+Verify the hash chain (and HMAC, when a key is configured) across `audit.jsonl*` **offline** — no daemon or credentials needed.
+
+```bash
+super audit verify
+super audit verify --dir /var/lib/super/logs --json
+super audit verify --hmac-key-file /etc/super/audit.hmac.key
+```
+
+| Flag | Description |
+| :--- | :--- |
+| `--dir <PATH>` | Audit directory (default: `[audit].dir`, else `[storage].log_dir` from `$SUPER_ROOT/conf/super.toml`) |
+| `--hmac-key <KEY>` | HMAC key (overrides `[audit]` configuration) |
+| `--hmac-key-file <PATH>` | Read the HMAC key from a file (overrides `[audit]` configuration) |
+| `--json` | Print the report as JSON |
+
+Exits non-zero when the chain is broken or a record fails verification.
+
+### `audit export`
+
+Export matching records as NDJSON through the Admin API (`GET /api/v1/audit/export`).
+
+```bash
+super audit export --event "auth.*" --from 2026-12-01 --to 2026-12-16 -o audit.ndjson
+super audit export --outcome denied --actor alice --limit 100
+```
+
+| Flag | Description |
+| :--- | :--- |
+| `--from <TIME>` / `--to <TIME>` | Start / end (unix seconds, `YYYY-MM-DD` UTC, or RFC 3339) |
+| `--event <NAME>` | Exact event or a prefix ending with `*` (e.g. `auth.*`) |
+| `--outcome <OUTCOME>` | `success`, `failure`, `denied`, `warning`, `error`, or `info` |
+| `--actor <NAME\|ID>` | Actor name substring or exact actor id |
+| `--q <TEXT>` | Case-insensitive substring of the whole record |
+| `--limit <N>` | Maximum records (default 50,000, max 200,000) |
+| `-o`, `--out <PATH>` | Write to a file instead of stdout |
 
 ## Environment variables
 

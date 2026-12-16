@@ -14,9 +14,11 @@ When multiple engineers manage a system, you don't want everyone to have `root` 
 | :--- | :--- | :--- |
 | **Viewer** | **Read-Only**. Process status, logs, metrics; stack/notify configs with secrets redacted. Can list and renew own token. | Developers debugging issues, Dashboard displays. |
 | **Operator** | **Operational Actions**. Create programs; manage notification channels; Start, Stop, Restart, and Signal processes. Cannot edit/delete programs, apply stack, or revoke tokens. Stack reads are redacted. Can list and renew own token. | SREs, On-call engineers, Automated Watchdogs. |
-| **Admin** | **Full Access**. Program CRUD, plaintext configs, all tokens, disable `auth_secret`, system reload/shutdown. | System Administrators, CI/CD Deployment pipelines. |
+| **Admin** | **Full Access**. Program CRUD, plaintext configs, all tokens, audit stream query/export/verify, disable `auth_secret`, system reload/shutdown. | System Administrators, CI/CD Deployment pipelines. |
 
 Roles for SSO sessions come from your ordered role rules and are re-evaluated on every request; token roles are fixed at creation (and preserved by renew).
+
+The audit stream (`GET /api/v1/audit`, `/api/v1/audit/export`, `/api/v1/audit/verify`) is **Admin-only**; Viewer and Operator receive `403`, which is itself recorded as `auth.denied`. See [Operation Audit](/docs/05-advanced-management/operation-audit/).
 
 ## Usage Example
 

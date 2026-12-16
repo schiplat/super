@@ -108,7 +108,7 @@ super audit export --event "auth.*" --from 2026-12-01 --to 2026-12-16 -o audit.n
 super audit export --outcome denied --actor alice --limit 100
 ```
 
-`super audit verify` works without a running daemon or API credentials: pass `--dir` (and `--hmac-key` / `--hmac-key-file`) or let it resolve the audit directory from the instance root. It exits non-zero when verification fails.
+`super audit verify` works without a running daemon or API credentials: pass `--dir` (and `--hmac-key` / `--hmac-key-file`) or let it resolve the audit directory from the instance root. Without a configured or supplied HMAC key it still verifies the hash chain and reports `HMAC checked: no`. It exits non-zero when verification fails.
 
 Dashboard: **Settings → Audit** lists the stream with filters (event group, outcome, time range, search), pagination, a chain-integrity status bar, an **Export** button, and a detail dialog with the raw record JSON.
 
@@ -139,4 +139,5 @@ The webhook payload has `data.type = "AuditAlert"` and `data.payload = { rule, s
 
 * Keep `audit.jsonl*` on storage you can back up, and ship a copy off-host if the audit trail must survive host compromise.
 * Protect `[audit].hmac_key_file` (owner-only) or supply the key to `super audit verify` from a separate secret store.
+* `super doctor` audits the permissions of the audit directory, `audit.jsonl*` / `audit.log*` segments, and `[audit].hmac_key_file` alongside the other credential files.
 * The built-in chain, retention, and alerts support audit requirements (who/what/when, tamper evidence, retention, export, alerting), but do not by themselves constitute a compliance certification — pair them with your own off-host collection, access control, and backup procedures.

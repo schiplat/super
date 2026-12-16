@@ -106,6 +106,10 @@ In addition to stdin JSON, hooks receive:
 | `SUPER_PID` | When PID is known |
 | `SUPER_EXIT_CODE` | Fatal / backoff with exit code |
 | `SUPER_UPTIME_SECS` | Fatal / backoff / recovered |
+| `SUPER_RULE` | `audit_alert` events — alert rule name |
+| `SUPER_SEVERITY` | `audit_alert` events — `info` / `warning` |
+| `SUPER_SUMMARY` | `audit_alert` events — human-readable summary |
+| `SUPER_DETAIL` | `audit_alert` events — rule detail (may be empty) |
 
 ## Behavior
 

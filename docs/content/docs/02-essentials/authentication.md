@@ -103,12 +103,12 @@ super --token "$OP_TOKEN" list                                       # the token
 | :--- | :--- |
 | Storage | Only the SHA-256 hash, in the owner-only `data/auth.db` (next to SSO sessions and settings) |
 | Roles | `viewer` (read-only) · `operator` (read + manage programs) · `admin` (everything, incl. tokens) |
-| Expiry | Optional custom date (dashboard) or `--expires <days>` (CLI); expired tokens stop authenticating immediately but stay listed with an `expired` badge |
+| Expiry | Optional custom date (dashboard; **personal tokens default to 90 days**, automation tokens default to no expiry) or `--expires <days>` (CLI); expired tokens stop authenticating immediately but stay listed with an `expired` badge |
 | Renewal | Dashboard **Renew** or `POST /api/v1/auth/tokens/{id}/renew` — same id/name/role, old secret invalidated immediately; non-admins may renew only their own token |
 | Revocation | Immediate; `last_used` is tracked per token |
 | Gate | Lives under the static-secret gate — dormant once [SSO](/docs/02-essentials/sso/) owns the gate, exactly like the secret itself |
 | REST | `GET/POST /api/v1/auth/tokens`, `DELETE /api/v1/auth/tokens/{id}`, `POST /api/v1/auth/tokens/{id}/renew`, `POST /api/v1/auth/secret/disable` (Admin; the list is a bare array; create accepts `expires_at` unix seconds) |
-| Dashboard | Settings → **API Tokens** (create with optional expiry date, one-time reveal, renew, revoke) |
+| Dashboard | Settings → **API Tokens** (personal tokens default to a 90-day expiry; automation tokens default to no expiry; one-time reveal, renew, revoke) |
 
 ## Transport security (TLS)
 

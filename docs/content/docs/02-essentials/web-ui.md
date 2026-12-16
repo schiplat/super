@@ -29,15 +29,16 @@ The Dashboard is the browser UI for `superd`. **It is embedded in the `superd` b
 
 ## Dashboard tour
 
-The shell uses a left sidebar with two groups: **Overview · Programs · Stacks · Events** and **Settings** (SSO · API Tokens · Branding; **Notifications** appears when the `notify` plugin is loaded). The top bar carries connection state, theme, and the account menu (license status lives there).
+The shell uses a left sidebar with two groups: **Overview · Programs · Stacks · Events** and **Settings** (Admin only: SSO · API Tokens · Audit · Branding; **Notifications** appears when the `notify` plugin is loaded). The top bar carries connection state, theme, and the account menu (license status lives there).
 
 **Custom logo:** Settings → Branding replaces the bundled sidebar logo for every operator of the instance — SVG (best) or transparent PNG, shown 32 px tall (supply ≥128 px height), ≤1 MiB. `GET /api/v1/branding/logo` serves it publicly; `PUT`/`DELETE` are Admin.
 
 - **Overview** — status counters, a *Needs attention* list (failing / flapping / unhealthy programs), recent events, and host CPU/memory trends.
-- **Programs** — the process table (search, group and status filters, pagination) and the per-program detail page at `/programs/<id>`: status hero with live tiles (CPU / memory / uptime / pid), a Logs section (live stream or file history with stdout/stderr and tail controls), an Events timeline scoped to the program, and the full read-only Configuration reference. Lifecycle buttons (Start / Restart / Stop) are pinned to the bottom bar; the overflow menu adds **Hot Reload** (`SIGHUP`) for running programs.
+- **Programs** — the process table (search, group and status filters, pagination) and the per-program detail page at `/programs/<id>`: status hero with live tiles (CPU / memory / uptime / pid), a Logs section (live stream or file history with stdout/stderr and tail controls), an Events timeline scoped to the program, and the full read-only Configuration reference. Lifecycle actions sit in the status hero (Hot Reload, Restart, Start/Stop, extra actions).
 - **New / Edit Program** — a sectioned form with an anchor rail (Run · Lifecycle · Scheduling · Health · Updates · Hooks · Logs · Depends on · Limits), completion dots, and a sticky footer; create additionally offers a read-only JSON preview of the request.
 - **Stacks** — the JSON stack editor with diff/confirm before apply.
 - **Events** — the global event history across every program (filters, severity chips, pagination).
 - **Settings → SSO** — SSO (OIDC) provider, client secret, ordered role rules, sessions and audit; see [SSO (OIDC)](/docs/02-essentials/sso/). License status lives in the account menu.
-- **Settings → API Tokens** — create (with optional expiry), one-time reveal, renew, revoke, and **Disable auth_secret**; see [Authentication](/docs/02-essentials/authentication/#api-tokens).
+- **Settings → API Tokens** — create (personal tokens default to a 90-day expiry; automation tokens default to no expiry, both editable), one-time reveal, renew, revoke, and **Disable auth_secret**; see [Authentication](/docs/02-essentials/authentication/#api-tokens).
+- **Settings → Audit** (Admin only) — browse and filter the hash-chained audit stream, check chain integrity, inspect a record's JSON, and export filtered NDJSON; see [Operation Audit](/docs/05-advanced-management/operation-audit/).
 - **Settings → Notifications** (💎, when the `notify` plugin is loaded) — webhook channels, routing rules, and delivery log; see [Event Notifications](/docs/05-advanced-management/event-notifications/).

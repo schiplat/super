@@ -403,6 +403,16 @@ Token management is built into the core in every edition. Bootstrap with config 
 }
 ```
 
+### Operation audit (Admin)
+
+Admin-only access to the hash-chained audit stream; Viewer/Operator receive `403` (recorded as `auth.denied`). See [Operation Audit](/docs/05-advanced-management/operation-audit/).
+
+*   **GET** `/api/v1/audit` — newest-first page: `{ records, total, limit, offset, has_more }`
+*   **GET** `/api/v1/audit/export` — NDJSON download (`x-audit-total` / `x-audit-exported` response headers)
+*   **GET** `/api/v1/audit/verify` — verify the hash chain/HMAC across all segments: `{ ok, dir, files, records, chained_records, skipped_legacy, head_seq, head_hash, hmac_checked, errors }`
+
+Query parameters (query and export): `from` / `to` (unix seconds), `event` (exact or `prefix*`, e.g. `auth.*`), `outcome`, `actor` (name substring or exact actor id), `q` (case-insensitive substring of the record), `limit` (query default 100, max 500; export default 50,000, max 200,000), `offset` (query only).
+
 
 ## System Configuration (licensed plugins 💎)
 

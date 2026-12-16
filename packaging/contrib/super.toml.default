@@ -41,6 +41,18 @@ log_dir = "logs"
 [include]
 files = ["conf/conf.d/*.toml"]
 
+# Operation audit stream (logs/audit.jsonl, hash-chained; logs/audit.log legacy mirror).
+# See https://super.docs.sconts.com/docs/05-advanced-management/operation-audit/
+# [audit]
+# retention_days = 180
+# max_file_mb = 50
+# dir = "logs"
+# hmac_key_file = "conf/audit.hmac.key"   # 0600; keyed chain authentication
+# alert_failed_logins = 10
+# alert_failed_logins_window_secs = 300
+# alert_denied = 20
+# alert_denied_window_secs = 300
+
 # =============================================================================
 # Subscription / Pro (optional) — COMMENTED ON PURPOSE (OSS default)
 # =============================================================================
