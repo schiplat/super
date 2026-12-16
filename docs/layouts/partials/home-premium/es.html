@@ -2,48 +2,49 @@
   <div class="home-premium-header">
     <div class="home-premium-title-row">
       <h2 class="home-section-title">
-        Plugins oficiales
-        <span class="home-section-premium-tag"><span aria-hidden="true">💎</span> Comercial</span>
+        Plugins de suscripción
+        <span class="home-section-premium-tag"><span aria-hidden="true">💎</span> Licensed</span>
       </h2>
       <a class="home-premium-cta" href="/go/pro/">Get Super Pro</a>
     </div>
-    <p class="home-section-lead">Un solo binario <code>superd</code> para todos. Las capacidades comerciales son <strong>plugins</strong> firmados — añada un <code>[license].key</code> válido y un <code>auth_secret</code> en <code>[server]</code> en <code>conf/super.toml</code>, luego coloque las bibliotecas autorizadas en <code>$SUPER_ROOT/plugins/</code>. Solo se cargan los plugins listados en la licencia.</p>
+    <p class="home-section-lead">Un único binario <code>superd</code> para todos. Autenticación, RBAC, SSO, el registro de auditoría y el panel web están <strong>integrados</strong>. Las capacidades opcionales se entregan como <strong>plugins</strong> firmados: añada la clave <code>[license].key</code> en <code>conf/super.toml</code> y coloque las bibliotecas autorizadas en <code>$SUPER_ROOT/plugins/</code>. Solo se cargan en tiempo de ejecución los módulos indicados en la clave.</p>
   </div>
-  <div class="home-plugin-flow" aria-label="Despliegue comercial en tres pasos">
+  <div class="home-plugin-flow" aria-label="Despliegue con licencia en tres pasos">
     <div class="home-plugin-flow-step">
       <span class="home-plugin-flow-num">1</span>
       <div>
-        <strong>Configurar licencia + auth_secret</strong>
-        <div class="home-plugin-flow-desc">Pegue la clave en <code>[license]</code> y defina <code>auth_secret</code> en <code>[server]</code> (obligatorio para arrancar <code>security</code>)</div>
+        <strong>Configure la licencia</strong>
+        <div class="home-plugin-flow-desc">Pegue la clave en <code>[license]</code> (defina <code>[server].auth_secret</code> o SSO para exigir autenticación en la API)</div>
       </div>
     </div>
     <span class="home-plugin-flow-arrow" aria-hidden="true"></span>
     <div class="home-plugin-flow-step">
       <span class="home-plugin-flow-num">2</span>
       <div>
-        <strong>Desplegar plugins</strong>
-        <div class="home-plugin-flow-desc">Copie los archivos del paquete de suscripción en <code>$SUPER_ROOT/plugins/</code> (<code>security</code> es obligatorio)</div>
+        <strong>Despliegue los plugins</strong>
+        <div class="home-plugin-flow-desc">Copie los archivos del paquete de suscripción en <code>$SUPER_ROOT/plugins/</code> (<code>notify</code>, <code>isolation</code>)</div>
       </div>
     </div>
     <span class="home-plugin-flow-arrow" aria-hidden="true"></span>
     <div class="home-plugin-flow-step">
       <span class="home-plugin-flow-num">3</span>
       <div>
-        <strong>Reiniciar superd</strong>
-        <div class="home-plugin-flow-desc">Al arrancar valida la clave y exige <code>security</code> + <code>auth_secret</code> — no hace falta reemplazar el binario núcleo</div>
+        <strong>Reinicie superd</strong>
+        <div class="home-plugin-flow-desc">Al arrancar valida la clave y carga los plugins autorizados — no hace falta reemplazar el binario núcleo</div>
       </div>
     </div>
   </div>
   <div class="home-plugin-grid">
     <div class="home-plugin-card">
       <div class="home-plugin-card-head">
-<h3>Seguridad y gobernanza</h3>
-        <span class="home-plugin-file">plugins/security.so</span>
+        <h3>Núcleo integrado</h3>
+        <span class="home-plugin-file">superd</span>
       </div>
       <ul class="home-plugin-caps">
-        <li>Access Tokens multi-usuario en la API</li>
+        <li>Autenticación — secret admin, tokens API (<code>su_…</code>), OIDC SSO (Signet recomendado)</li>
         <li>RBAC — admin, operator, viewer</li>
-        <li>Registro de auditoría inmutable</li>
+        <li>Auditoría de operaciones — <code>logs/audit.log</code></li>
+        <li>Panel embebido — con páginas de notificaciones cuando se carga <code>notify</code></li>
       </ul>
       <div class="home-plugin-links">
         <a href="/docs/02-essentials/authentication">Autenticación</a>
@@ -53,7 +54,7 @@
     </div>
     <div class="home-plugin-card">
       <div class="home-plugin-card-head">
-<h3>Notificaciones de eventos</h3>
+        <h3>Notificaciones de eventos</h3>
         <span class="home-plugin-file">plugins/notify.so</span>
       </div>
       <ul class="home-plugin-caps">
@@ -68,7 +69,7 @@
     </div>
     <div class="home-plugin-card">
       <div class="home-plugin-card-head">
-<h3>Aislamiento de recursos</h3>
+        <h3>Aislamiento de recursos</h3>
         <span class="home-plugin-file">plugins/isolation.so</span>
       </div>
       <ul class="home-plugin-caps">
@@ -76,25 +77,11 @@
         <li>Hot-update sin reiniciar el proceso</li>
         <li>CLI <code>--cpu</code> / <code>--memory</code></li>
       </ul>
-      <p class="home-plugin-linux-note"><span aria-hidden="true">🐧</span> <strong>Solo Linux</strong> — no disponible en macOS, Windows ni FreeBSD.</p>
+      <p class="home-plugin-linux-note"><span aria-hidden="true">🐧</span> <strong>Solo Linux</strong> — el aislamiento con cgroups no está disponible en macOS, Windows ni FreeBSD.</p>
       <div class="home-plugin-links">
         <a href="/docs/05-advanced-management/resource-isolation">Aislamiento</a>
       </div>
     </div>
-    <div class="home-plugin-card">
-      <div class="home-plugin-card-head">
-<h3>Panel web</h3>
-        <span class="home-plugin-file">plugins/ui.so</span>
-      </div>
-      <ul class="home-plugin-caps">
-        <li>Extensiones Pro sobre el shell Dashboard embebido en OSS</li>
-        <li>UI de tokens, ajustes de notificaciones, hot-reload de procesos</li>
-        <li>Entradas de nav solo si los plugins peer están cargados</li>
-      </ul>
-      <div class="home-plugin-links">
-        <a href="/docs/02-essentials/web-ui">Dashboard</a>
-      </div>
-    </div>
   </div>
-  <p class="home-premium-footnote">Una suscripción — todos los plugins oficiales (security, extensiones Pro de ui, notificaciones e isolation en Linux). Prueba gratuita y tip OSS en <a href="/go/pro/">Get Super Pro</a>. Ver la <a href="/docs/07-editions/feature-matrix">matriz de funciones</a>.</p>
+  <p class="home-premium-footnote">Una suscripción — plugins oficiales incluidos (notificaciones e isolation en Linux). Prueba gratuita y tip OSS en <a href="/go/pro/">Get Super Pro</a>. Ver la <a href="/docs/07-editions/feature-matrix">matriz de funciones</a>.</p>
 </section>

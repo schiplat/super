@@ -1,19 +1,16 @@
 <script setup lang="ts">
 /**
  * Named API tokens (Settings → API Tokens): create with an optional expiry
- * date, one-time plaintext reveal, immediate revocation. The same paths are
- * served by the security plugin in licensed mode, so this page is the token
- * surface in both editions. Renew (rotate the secret in place) and the
- * auth_secret hardening banner exist only behind the plugin and are gated on
- * `caps.security` — OSS core has neither route. Ported from the removed pro
- * Tokens page: current-session marker, self-service renew, secret-disable.
+ * date, one-time plaintext reveal, immediate revocation, and renew (rotate
+ * the secret in place). Every authenticated role may renew its own token; an
+ * Admin may renew any token and retire the static break-glass secret once an
+ * Admin token exists.
  */
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { Check, Copy, Plus, RefreshCw } from 'lucide-vue-next'
 import apiClient from '@/api/client'
 import { useAuthStore } from '@/stores/auth'
-import { useCapabilitiesStore } from '@/stores/capabilities'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiDataTable from '@/components/ui/UiDataTable.vue'
 import type { DataColumn } from '@/types/ui'
@@ -24,11 +21,10 @@ import UiNotice from '@/components/ui/UiNotice.vue'
 import UiStatusChip from '@/components/ui/UiStatusChip.vue'
 import type { ApiTokenCreateResult, ApiTokenInfo, SsoRole } from '@/types/sso'
 
-const caps = useCapabilitiesStore()
 const authStore = useAuthStore()
 const router = useRouter()
-/** Renew and the secret-disable banner are plugin-only routes. */
-const canRenew = computed(() => caps.security)
+/** Renew is available to every role (Admin: any token; others: their own). */
+const canRenew = computed(() => true)
 
 const tokens = ref<ApiTokenInfo[]>([])
 const loading = ref(true)
@@ -129,8 +125,8 @@ async function loadAuthStatus() {
   }
 }
 
-/** Plugin-only: retire the static break-glass secret now that an admin
- * token exists (revoking every admin token re-enables it automatically). */
+/** Retire the static break-glass secret now that an Admin token exists
+ * (revoking every Admin token re-enables it automatically). */
 async function disableAuthSecret() {
   if (!authStatus.value?.can_disable_auth_secret || disablingSecret.value) return
   disablingSecret.value = true
@@ -264,10 +260,10 @@ onMounted(() => {
   <div class="page-stack">
     <UiNotice v-if="notice" :tone="notice.tone">{{ notice.text }}</UiNotice>
 
-    <!-- Licensed hardening banner (plugin-only route): retire the static secret
-         once an admin token exists. Revoking every admin token re-enables it. -->
+    <!-- Hardening banner: retire the static secret once an Admin token exists.
+         Revoking every Admin token re-enables it. -->
     <UiNotice
-      v-if="caps.security && authStore.isAdmin && authStatus && !authStatus.auth_secret_disabled"
+      v-if="authStore.isAdmin && authStatus && !authStatus.auth_secret_disabled"
       tone="warning"
       title="Config auth_secret login is still enabled"
     >
@@ -291,7 +287,7 @@ onMounted(() => {
       </div>
     </UiNotice>
     <UiNotice
-      v-else-if="caps.security && authStatus?.auth_secret_disabled"
+      v-else-if="authStatus?.auth_secret_disabled"
       tone="success"
       title="Config auth_secret is disabled for login"
     >

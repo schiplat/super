@@ -22,9 +22,9 @@ any language: Node, Python, Go, Rust, shell. Key traits:
   follow dependency order (reverse on stop). See [Dependencies](https://super.docs.sconts.com/docs/03-orchestration/dependencies/).
 - **API-first**: everything the CLI does is a REST call to `superd`
   (default `http://127.0.0.1:9002`, optional Unix socket).
-- **Fail-closed security**: refuses non-loopback bind unless explicitly opted in
-  or the licensed `security` plugin is active; licensed startup requires a valid
-  `[license].key`, the `security` plugin, and `auth_secret`.
+- **Fail-closed security**: refuses a non-loopback bind unless an auth gate is
+  configured (`auth_secret` or OIDC SSO). Authentication, RBAC, SSO, and the
+  operation audit log are built into `superd` in every edition.
 - **Two restart concepts** that are independent:
   - `autostart` — start when `superd` boots.
   - `autorestart` — restart **after exit** (`unexpected` / `true` / `false`).
@@ -211,7 +211,7 @@ is the brand name of that plugin set). See the
 
 ### Enabling licensed plugins
 
-Same binaries, just add three things:
+Same binaries, just add a license key and the plugin libraries:
 
 ```toml
 # super.toml — [license]
@@ -222,55 +222,41 @@ key = "eyJjbGFpbXMiOnsiaXNzdWVkX3RvIjoi..."
 strict = true
 ```
 
-```toml
-# super.toml — [server]
-# 2. [server].auth_secret (required for licensed startup)
-[server]
-auth_secret = "change-me-before-bootstrap"
 ```
-
-```
-# 3. Plugin libraries in $SUPER_ROOT/plugins/ (no "lib" prefix)
-$SUPER_ROOT/plugins/security.dylib
+# 2. Plugin libraries in $SUPER_ROOT/plugins/ (no "lib" prefix)
 $SUPER_ROOT/plugins/notify.dylib
 $SUPER_ROOT/plugins/isolation.dylib
-$SUPER_ROOT/plugins/ui.dylib
 ```
 
-**Licensed startup hard-requires** the `security` plugin + `auth_secret` + a
-valid `[license].key` — otherwise `superd` refuses to start. Container
+A valid key loads the plugins named in its signed claims. Container
 injection: `SUPER_LICENSE` env var + `SUPER_LICENSE_STRICT=1` instead of
-`[license].key` on disk.
+`[license].key` on disk. Older licenses that also list retired ids (`security`,
+`ui`) keep working — those grants are no-ops.
 
 ### What each plugin provides
 
 | Plugin | Feature | Notes |
 | :--- | :--- | :--- |
-| `security` | Multi-user Access Tokens, RBAC, audit | **Required** for licensed startup; included with every subscription |
-| `ui` | Dashboard **Pro extensions** (Tokens / Notify UI / hot-reload) | Layers on the OSS-embedded shell at `/`; needs `security`/`notify` as appropriate |
-| `notify` | IM/Webhook notifications, `conf/notify.toml` | Hot-reloadable channels; distinct from OSS `[[event_hooks]]` |
+| `notify` | IM/Webhook notifications, `conf/notify.toml` | Hot-reloadable channels; distinct from OSS `[[event_hooks]]`; adds the Notifications page to the dashboard |
 | `isolation` | cgroups v2 CPU/memory limits (`resource_limits`) | **Linux only**, privileged |
 
 ### Licensed-only CLI & API surface
 
-- `super login <secret>` works for **OSS core auth** (admin Bearer) and for
-  licensed `security` bootstrap (`auth_secret`). Day-to-day **Access Tokens**
-  (`super token list|create|revoke`, `sk-...`) need the `security` plugin.
-- Global `--token <TOKEN>` / `SUPER_TOKEN` for authenticated requests (core
-  admin secret or `sk-...`).
 - `super add|update --cpu --memory --memory-warn-percent --memory-warn-headroom
   --memory-high` and stack `resource_limits` (requires `isolation`, Linux).
-- Licensed API auth: `Authorization: Bearer <auth_secret>` (bootstrap) or
-  `Authorization: Bearer sk-...` (tokens).
 
-### What stays OSS (no plugin needed)
+### What is built into the core (no plugin needed)
 
-Embedded **Dashboard** shell (overview, logs, stack, license), **core auth**
-(single admin secret via `auth_secret`; required for non-loopback binds), cron scheduling
-(`cron` / `on_overlap` / `catchup` / `jitter_sec` / `max_concurrent` /
-`max_queued`), health checks & tuning, OTA updates, event hooks
-(`[[event_hooks]]` command/webhook), `super top`, `super logs`, dependencies
-(`depends_on` + ordered batch lifecycle), `numprocs` multi-process workers.
+Embedded **Dashboard** (overview, logs, stack, license, **Hot Reload** action,
+Notifications pages when `notify` loads), **auth** (`auth_secret`, named API
+tokens `su_…` with viewer/operator/admin roles, expiry and renew, **OIDC SSO**
+with Signet recommended, `super login` / `super login --sso`, `super token
+list|create|revoke`), **RBAC**, **operation audit log** (`logs/audit.log`),
+cron scheduling (`cron` / `on_overlap` / `catchup` / `jitter_sec` /
+`max_concurrent` / `max_queued`), health checks & tuning, OTA updates, event
+hooks (`[[event_hooks]]` command/webhook), `super top`, `super logs`,
+dependencies (`depends_on` + ordered batch lifecycle), `numprocs` multi-process
+workers.
 
 ---
 
@@ -357,10 +343,8 @@ API / stack / CLI / dashboard. Schema: [Config reference — artifact](https://s
    - Daemon alive? `super doctor`; check `$SUPER_ROOT/logs/app.log`.
 
 2. **Daemon refuses to start on a non-loopback bind**
-   - Non-loopback TCP requires non-empty `auth_secret` (or the `security`
-     plugin when licensed). Otherwise startup fails.
-   - Licensed: also requires the `security` plugin + valid `[license].key`.
-     See `super doctor` / `super keyring` for verify issues.
+   - Non-loopback TCP requires non-empty `auth_secret` or OIDC SSO. Otherwise
+     startup fails. A valid `[license].key` does not change this.
 
 3. **License verification fails**
    - `super doctor` prints the embedded root-key summary; `super keyring` lists
@@ -369,24 +353,22 @@ API / stack / CLI / dashboard. Schema: [Config reference — artifact](https://s
    - Containers: inject via `SUPER_LICENSE` instead of `[license].key`.
    - Set `SUPER_LICENSE_STRICT=1` to make invalid keys fail loudly instead of
      silently degrading to OSS.
-   - Licensed startup needs **all three**: valid `[license].key`, the `security`
-     plugin in `$SUPER_ROOT/plugins/`, and `auth_secret` in `super.toml`.
+   - A valid `[license].key` loads the plugins listed in its claims; a missing
+     granted plugin logs a warning and `super check` reports it.
 
 3b. **API returns 401 / RBAC denies**
-   - Licensed daemon: bootstrap with `super login <auth_secret>`, then create an
-     access token (`super token create <name> --role admin|operator|viewer`) and
-     use `sk-...` / `SUPER_TOKEN` day-to-day.
-   - OSS with core auth active (`auth_secret` set): use
-     `super login <auth_secret>`.
-     Loopback OSS without `auth_secret` stays open — a surprising 401 usually
-     means you hit a non-loopback (must have secret) or licensed daemon.
+   - With auth on (`auth_secret` set or SSO enabled): sign in with
+     `super login <auth_secret>` (or `super login --sso`), then create a named
+     token (`super token create <name> --role admin|operator|viewer`) and use
+     `su_...` / `SUPER_TOKEN` day-to-day.
+   - Loopback without `auth_secret` stays open — a surprising 401 usually
+     means you hit a non-loopback bind (must have an auth gate).
 
-3c. **Pro Dashboard surfaces / notifications / resource limits not working**
-   - Basic Dashboard at `/` is **embedded in OSS** — no `ui` plugin needed.
-   - Tokens / Notify Settings / hot-reload need the `ui` plugin (plus
-     `security` / `notify` as appropriate). Confirm plugin files exist in
-     `$SUPER_ROOT/plugins/` (no `lib` prefix), the license grants the plugin id,
-     and `super doctor` reports them loaded.
+3c. **Notifications pages / resource limits not working**
+   - The Dashboard at `/` is **embedded in the core** — no UI plugin exists.
+   - Notify Settings pages appear only when the `notify` plugin is loaded.
+     Confirm plugin files exist in `$SUPER_ROOT/plugins/` (no `lib` prefix), the
+     license grants the plugin id, and `super doctor` reports them loaded.
    - `notify` reads `conf/notify.toml`; `isolation` is **Linux-only** cgroups v2
      and is what **enforces** `resource_limits` (OSS still stores the fields).
    - A missing Pro feature usually means the plugin did not load — not that the
@@ -441,11 +423,11 @@ API / stack / CLI / dashboard. Schema: [Config reference — artifact](https://s
 - **Health types**: `tcp` needs `host`+`port`; `http` needs `url` (+`method`);
   `exec` needs `command`. Wrong shape = probe never runs.
 - **Licensed plugins are runtime-loaded, not compiled in.** Missing features usually
-  mean the plugin didn't load (wrong filename / missing license grant / missing
-  `auth_secret`) — not a missing binary. `super doctor` is the first stop.
-- **`security` is mandatory in licensed mode.** You cannot run licensed startup
-  with `notify`/`ui`/`isolation` alone; `security.so` + `auth_secret` are always
-  required.
+  mean the plugin didn't load (wrong filename / missing license grant) — not a
+  missing binary. `super doctor` is the first stop.
+- **`security` and `ui` are retired.** Auth, RBAC, SSO, the operation audit log,
+  and the dashboard are built into `superd` in every edition. Only `notify` and
+  `isolation` remain plugins; older licenses listing retired grants still work.
 
 ---
 
@@ -457,4 +439,5 @@ API / stack / CLI / dashboard. Schema: [Config reference — artifact](https://s
 - [System events](https://super.docs.sconts.com/docs/03-orchestration/system-events/) · [Lifecycle hooks](https://super.docs.sconts.com/docs/03-orchestration/lifecycle-hooks/)
 - [CLI reference](https://super.docs.sconts.com/docs/06-internals/cli-reference/) · [Config reference](https://super.docs.sconts.com/docs/06-internals/config-reference/) · [Environment variables](https://super.docs.sconts.com/docs/06-internals/environment-variables/)
 - [Feature matrix](https://super.docs.sconts.com/docs/07-editions/feature-matrix/) · [Changelog](https://super.docs.sconts.com/docs/08-changelog/)
-- **Licensed (Super Pro plugins)**: [Access Control (RBAC)](https://super.docs.sconts.com/docs/05-advanced-management/access-control/) · [Operation Audit](https://super.docs.sconts.com/docs/05-advanced-management/operation-audit/) · [Resource Isolation](https://super.docs.sconts.com/docs/05-advanced-management/resource-isolation/) · [Event Notifications](https://super.docs.sconts.com/docs/05-advanced-management/event-notifications/)
+- [Access Control (RBAC)](https://super.docs.sconts.com/docs/05-advanced-management/access-control/) · [Operation Audit](https://super.docs.sconts.com/docs/05-advanced-management/operation-audit/)
+- **Licensed (Super Pro plugins)**: [Resource Isolation](https://super.docs.sconts.com/docs/05-advanced-management/resource-isolation/) · [Event Notifications](https://super.docs.sconts.com/docs/05-advanced-management/event-notifications/)

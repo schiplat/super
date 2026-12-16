@@ -48,7 +48,7 @@ pub enum Commands {
         action: AuthCommands,
     },
 
-    /// Manage API access tokens (OSS core or the security plugin)
+    /// Manage API access tokens
     Token {
         #[command(subcommand)]
         action: TokenCommands,

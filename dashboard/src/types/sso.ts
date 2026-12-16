@@ -1,7 +1,7 @@
 /** SSO (OIDC) API shapes — mirror of `common::auth_sso` and the routes. */
 
 export type SsoRole = 'viewer' | 'operator' | 'admin'
-export type SsoGate = 'none' | 'secret' | 'plugin' | 'sso'
+export type SsoGate = 'none' | 'secret' | 'sso'
 
 export interface RoleRuleMatch {
   sub?: string

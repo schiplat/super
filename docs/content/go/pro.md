@@ -4,14 +4,14 @@ linkTitle: "Super Pro"
 description: "Subscribe to official Super plugins — same superd, licensed plugins + key."
 ---
 
-One subscription unlocks the official plugin set on the same **`superd`** / **`super`** binaries you already run. Drop libraries under `$SUPER_ROOT/plugins/`, set `[license].key` (and `auth_secret` for security), then restart — no separate commercial daemon.
+One subscription unlocks the official plugin set on the same **`superd`** / **`super`** binaries you already run. Drop libraries under `$SUPER_ROOT/plugins/`, set `[license].key`, then restart — no separate commercial daemon. Authentication, RBAC, SSO, and the operation audit log are built into `superd` in every edition.
 
 | Plugin | What you get |
 | :--- | :--- |
-| **security** | Multi-user Access Tokens, RBAC (admin / operator / viewer), immutable audit log. **Required** for any licensed startup (replaces OSS single-secret core auth when loaded). |
-| **ui** | Dashboard **Pro extensions** — Access Tokens UI, Notification Settings (webhooks / inhibition / delivery), process hot-reload, and related nav — on top of the OSS-embedded shell. Pair with `security` / `notify` as needed. |
-| **notify** | Production alerting: Slack / DingTalk / Feishu / Teams / custom webhooks, channel routing, hot-reload via `conf/notify.toml`, and [storm suppression](/docs/05-advanced-management/event-notifications#storm-suppression) (rate limits + inhibition) so incident bursts do not flood your channels. Complements OSS `[[event_hooks]]`; does not replace them. |
+| **notify** | Production alerting: Slack / DingTalk / Feishu / Teams / custom webhooks, channel routing, hot-reload via `conf/notify.toml`, and [storm suppression](/docs/05-advanced-management/event-notifications#storm-suppression) (rate limits + inhibition) so incident bursts do not flood your channels. Complements `[[event_hooks]]`; does not replace them. Adds the **Notifications** page to the dashboard when loaded. |
 | **isolation** | Linux cgroups v2 CPU/memory limits per program (hot-update without restart). **Linux only.** |
+
+Authentication (`auth_secret`, named `su_…` tokens, **OIDC SSO** with Signet recommended), viewer/operator/admin RBAC, the operation audit log (`logs/audit.log`), the embedded dashboard (including **Hot Reload**), and `[[event_hooks]]` are **built into the OSS core** — no plugin or license needed.
 
 Compare editions in the [feature matrix](/docs/07-editions/feature-matrix/).
 
@@ -20,7 +20,7 @@ Compare editions in the [feature matrix](/docs/07-editions/feature-matrix/).
 
 ## Free 90-day trial
 
-You can request a **free 90-day Super Pro trial** (no payment). We email the plugin archive for your platform, a license key, and a short config snippet (`[license].key` + `auth_secret`).
+You can request a **free 90-day Super Pro trial** (no payment). We email the plugin archive for your platform, a license key, and a short config snippet (`[license].key`).
 
 <p><a class="super-purchase-cta" href="https://platform.ddl.sconts.com/portal/claim?product=super-pro&plan=first-trials-001" rel="noopener noreferrer" target="_blank">Request a free 90-day trial</a></p>
 

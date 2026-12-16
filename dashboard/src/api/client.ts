@@ -41,7 +41,7 @@ apiClient.interceptors.response.use(
 
       if (status === 401) {
         localStorage.removeItem('super_token');
-        // Only bounce to login when the security plugin is active.
+        // Only bounce to login when an auth gate is active.
         if (authRequired() && window.location.pathname !== '/login') {
           // Keep where the user was — an expired session (or a CLI approval
           // link opened without one) must survive the login round trip.

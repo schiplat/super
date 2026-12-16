@@ -20,28 +20,28 @@ Docs site (optional): `make docs-serve` or `cd docs && hugo server -D --disableF
 
 ## Scope
 
-This repository is the **open-source core** (`superd`, `super`, embedded Dashboard shell, MIT). Optional subscription capabilities (multi-user tokens / RBAC, notifications, cgroup limits, Dashboard Pro UI extensions) are loaded at **runtime** from signed plugin libraries — plugin **implementations** are out of scope for most OSS PRs.
+This repository is the **open-source core** (`superd`, `super`, embedded Dashboard, MIT). Authentication (`auth_secret`, named `su_…` API tokens, OIDC SSO), RBAC, the operation audit log, and the dashboard are built in. Optional subscription capabilities (notifications, cgroup limits) are loaded at **runtime** from signed plugin libraries — plugin **implementations** are out of scope for most OSS PRs.
 
 ## OSS vs subscription runtime
 
-Same `superd` binary; subscription unlocks features via config + plugin files:
+Same `superd` binary; a subscription adds a license key and optional plugin libraries:
 
 ```
 super (this repo, MIT)              subscription delivery (separate)
 ────────────────────────            ─────────────────────────────────
 superd ── verifies ──► [license].key   signed key from your vendor
-       ── dlopen ───► plugins/*.so     official plugin libraries
-       ── OSS API ──► process control   optional: auth, Pro UI, notify, …
-       ── Dashboard ─► embedded shell   Pro pages via ui plugin slots
+       ── dlopen ───► plugins/*.so     official plugin libraries (notify, isolation)
+       ── core API ─► process control + built-in auth / RBAC / SSO / audit
+       ── Dashboard ─► embedded shell   Notify pages when the notify plugin loads
 ```
 
-**In scope here:** process manager, REST/WS API, embedded Dashboard shell, plugin host (verify + dlopen + ABIs), `[license]` **verification** only.
+**In scope here:** process manager, REST/WS API, embedded Dashboard, built-in authentication/RBAC/SSO/audit, plugin host (verify + dlopen + lifecycle/HTTP ABIs), `[license]` **verification** only.
 
-**Out of scope here:** plugin implementations, subscription key signing, plugin SKU catalogs.
+**Out of scope here:** plugin implementations (`notify`, `isolation`), subscription key signing, plugin SKU catalogs.
 
-### Dashboard slot contract (do not change casually)
+### Dashboard
 
-The shell exposes named UI slots (`process.actions`, `process.detail.tabs`, `nav.*`) and `context.process` fields (`id`, `name`, `status`, `pid`, …) consumed by subscription UI plugins. **Do not rename slots, drop context fields, or rewrite `:context="{ … }"` at mount sites unless you know exactly what you are doing** — that breaks paid plugins without failing this repo’s TypeScript build. CI runs `cd dashboard && npm test` (see `dashboard/tests/slots.spec.ts` and `ui-bridge.d.ts`). Extending with new optional fields / new slot names is fine; removals need maintainer review.
+The dashboard is embedded in `superd` and is **core-only** — there is no UI plugin ABI or plugin slot bridge. Pro surfaces that remain in the commercial plugin set (Notify settings) live in the same shell and are gated by `caps.notify`. CI runs `cd dashboard && npm test` (see `dashboard/tests/router.spec.ts`).
 
 Licensed-plugin fields in config and API are documented with a 💎 marker; see the public [Feature matrix](https://super.docs.sconts.com/docs/07-editions/feature-matrix/) on the docs site.
 

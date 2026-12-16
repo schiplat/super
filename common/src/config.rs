@@ -107,9 +107,10 @@ pub struct IncludeSection {
 
 #[derive(Debug, Deserialize, Clone)]
 pub struct ServerSection {
-    /// Admin Bearer secret. Non-empty enables OSS core auth (or bootstraps the
-    /// licensed `security` plugin). Required for non-loopback TCP binds unless
-    /// the security plugin is active. Must live under `[server]` (not top-level).
+    /// Admin Bearer secret. Non-empty enables the static-secret auth gate (or
+    /// acts as the break-glass credential when SSO is enabled). Required for
+    /// non-loopback TCP binds unless SSO or another gate is active. Must live
+    /// under `[server]` (not top-level).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auth_secret: Option<String>,
 
@@ -169,10 +170,9 @@ pub struct ServerSection {
     pub request_timeout_secs: u64,
 
     /// Failed-auth (401) count per peer IP inside `auth_failure_window` that
-    /// triggers a lockout for the rest of that window. Applies to OSS Bearer
-    /// auth and the security plugin alike; keyed by socket peer address (a
-    /// reverse proxy shares one IP — see `core/src/auth/throttle.rs`).
-    /// 0 disables. Default 20.
+    /// triggers a lockout for the rest of that window. Applies to every auth
+    /// gate; keyed by socket peer address (a reverse proxy shares one IP — see
+    /// `core/src/auth/throttle.rs`). 0 disables. Default 20.
     #[serde(default = "default_auth_max_failures")]
     pub auth_max_failures: u32,
 

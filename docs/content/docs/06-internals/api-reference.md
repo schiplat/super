@@ -8,11 +8,11 @@ Super exposes a RESTful API on port `9002` (default). All responses are in JSON 
 
 ## Authentication
 
-**OSS (no `security` plugin):** Loopback binds leave the API open by default. A non-empty `[server].auth_secret` activates **core auth** (Bearer = that string). Non-loopback TCP without `auth_secret` (and without the security plugin) refuses to start. See [Authentication](/docs/02-essentials/authentication/).
+Loopback binds leave the API open by default. A non-empty `[server].auth_secret` activates authentication (Bearer = that string); `superd` also serves named API tokens (`su_…`, `GET/POST /api/v1/auth/tokens`) and optional [OIDC SSO](/docs/02-essentials/sso/) (Signet recommended; `/api/v1/auth/oidc/*`). Non-loopback TCP without any auth gate (no `auth_secret`, no SSO) refuses to start.
 
-**Licensed (`[license].key` valid):** `security` is bundled with every subscription and **must load** — otherwise `superd` refuses startup. API auth is always active when licensed. See [Authentication — Licensed deployments require security](/docs/02-essentials/authentication#licensed-deployments-require-security).
+**One gate in every edition.** A valid `[license].key` does not change authentication — the same gate (`SSO > auth_secret > none`) serves OSS and licensed installs.
 
-**With `security` plugin loaded:** All API requests require `Authorization: Bearer <token>` (except `/health` and the docs whitelist: `/api/docs`, `/api/v1/openapi.json`, SPA `/` + `/assets`). **`/metrics` requires Bearer** when auth is on. Config `auth_secret` bootstraps Access Tokens and stays usable until an Admin explicitly disables it. Core auth stays off so there is one gate. See [Authentication](/docs/02-essentials/authentication/).
+**With auth on:** All API requests require `Authorization: Bearer <token>` (except `/health` and the docs whitelist: `/api/docs`, `/api/v1/openapi.json`, SPA `/` + `/assets`). **`/metrics` requires Bearer** when auth is on. Config `auth_secret` bootstraps tokens and stays usable until an Admin explicitly disables it. See [Authentication](/docs/02-essentials/authentication/).
 
 ## Health & docs
 
@@ -156,7 +156,7 @@ curl -X PUT "http://127.0.0.1:9002/api/v1/programs/${PROGRAM_ID}" \
 
 Full schema: [Config reference — `artifact`](/docs/06-internals/config-reference#artifact). Flow: [Atomic OTA Updates](/docs/03-orchestration/ota-updates).
 
-**Auth:** When **core auth** is active (`auth_secret` set) or the **`security` plugin** is loaded, add `-H "Authorization: Bearer <secret-or-token>"`. `/health` stays open without a Bearer.
+**Auth:** When auth is active (`auth_secret` set or SSO enabled), add `-H "Authorization: Bearer <secret-or-token>"`. `/health` stays open without a Bearer.
 
 **Response:** `200 OK` on success; `400` if the program is not found or validation fails. The `message` names the field (and `program '…'` when known). JSON syntax / unknown fields include `JSON line N column M`.
 
@@ -374,33 +374,28 @@ Example — stop several programs:
 
 ## Authentication routes
 
-### Core auth (OSS) — login / logout / status
+### Login / logout / status
 
-When [core auth](/docs/02-essentials/authentication/#oss-admin-secret) is active, OSS registers:
+When [auth](/docs/02-essentials/authentication/#admin-secret) is active, these routes are registered:
 
-*   **POST** `/api/v1/auth/login` — Bearer must match the admin secret
+*   **POST** `/api/v1/auth/login` — Bearer must match `auth_secret`, a token, or a session
 *   **POST** `/api/v1/auth/logout`
 *   **GET** `/api/v1/auth/status` — capability discovery (auth-exempt)
+*   **GET** `/api/v1/auth/me` — caller identity (name, role)
 
-Without core auth and without the `security` plugin, these routes are **not** registered (**404**).
+Without `auth_secret` and without SSO, these routes are **not** registered (**404**).
 
-### Access Tokens & secret policy 💎 (`security` plugin)
+### Access Tokens & secret policy
 
-> [!WARNING]
-> Token CRUD and `auth_secret` disable require the licensed **`security` plugin**. Without it those routes return **404**. When the plugin is loaded it **replaces** the OSS core auth gate (one middleware).
+Token management is built into the core in every edition. Bootstrap with config `auth_secret`; Admins may optionally disable it after creating an Admin token. See [Authentication](/docs/02-essentials/authentication#optional-disable-auth_secret).
 
-Bootstrap with config `auth_secret`; Admins may optionally disable it after creating an Admin token. See [Authentication](/docs/02-essentials/authentication#optional-disable-auth_secret).
+*   **POST** `/api/v1/auth/secret/disable`
+*   **GET** `/api/v1/auth/tokens`
+*   **POST** `/api/v1/auth/tokens`
+*   **POST** `/api/v1/auth/tokens/{id}/renew`
+*   **DELETE** `/api/v1/auth/tokens/{id}`
 
-*   **POST** `/api/v1/auth/login`
-*   **POST** `/api/v1/auth/logout`
-*   **GET** `/api/v1/auth/status`
-*   **POST** `/api/v1/auth/secret/disable` 💎
-*   **GET** `/api/v1/auth/tokens` 💎
-*   **POST** `/api/v1/auth/tokens` 💎
-*   **POST** `/api/v1/auth/tokens/{id}/renew` 💎
-*   **DELETE** `/api/v1/auth/tokens/{id}` 💎
-
-**Create Token body** 💎:
+**Create Token body**:
 ```json
 {
   "name": "ci-deploy-bot",
@@ -415,14 +410,14 @@ Bootstrap with config `auth_secret`; Admins may optionally disable it after crea
 > **License route** is served by **OSS core** when a valid `[license].key` is configured at startup.  
 > **Notify routes** require the `notify` plugin; without it they return **404 Not Found**.
 >
-> **Authentication:** When core auth or the `security` plugin is active, protected routes (including license) require a valid Bearer — same as other authenticated API calls.
+> **Authentication:** When auth is active, protected routes (including license) require a valid Bearer — same as other authenticated API calls.
 
 ### Get License Info
 *   **GET** `/api/v1/system/license`
 
 Returns verified subscription metadata plus runtime plugin versions (versions are **not** part of the signed license claims).
 
-**Auth:** Required when core auth or the `security` plugin is active (`Authorization: Bearer <secret-or-token>`).
+**Auth:** Required when auth is active (`Authorization: Bearer <secret-or-token>`).
 
 **Response `200`:**
 ```json
@@ -430,13 +425,13 @@ Returns verified subscription metadata plus runtime plugin versions (versions ar
   "issued_to": "Customer Name",
   "issued_at": 1710000000,
   "major_version": 1,
-  "grants": ["security", "notify", "ui"],
+  "grants": ["notify", "isolation"],
   "expires_at": 1741536000,
   "license_id": "550e8400-e29b-41d4-a716-446655440000",
-  "features": ["auth", "notify", "dashboard"],
+  "features": ["notify", "isolation"],
   "plugin_versions": {
-    "security": "0.1.0",
-    "ui": "0.1.0"
+    "notify": "0.1.0",
+    "isolation": "0.1.0"
   }
 }
 ```

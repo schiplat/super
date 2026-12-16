@@ -2,48 +2,49 @@
   <div class="home-premium-header">
     <div class="home-premium-title-row">
       <h2 class="home-section-title">
-        Официальные плагины
-        <span class="home-section-premium-tag"><span aria-hidden="true">💎</span> Коммерческая</span>
+        Плагины по подписке
+        <span class="home-section-premium-tag"><span aria-hidden="true">💎</span> Licensed</span>
       </h2>
       <a class="home-premium-cta" href="/go/pro/">Get Super Pro</a>
     </div>
-    <p class="home-section-lead">Один бинарник <code>superd</code> для всех. Коммерческие возможности — подписанные <strong>плагины</strong>: добавьте действующий <code>[license].key</code> и <code>[server].auth_secret</code> в <code>conf/super.toml</code>, затем положите авторизованные библиотеки в <code>$SUPER_ROOT/plugins/</code>. Загружаются только плагины из лицензии.</p>
+    <p class="home-section-lead">Один бинарник <code>superd</code> для всех. Аутентификация, RBAC, SSO, журнал аудита операций и встроенная панель уже <strong>в ядре</strong>. Дополнительные возможности поставляются как подписанные <strong>плагины</strong>: добавьте <code>[license].key</code> в <code>conf/super.toml</code> и разместите авторизованные библиотеки в <code>$SUPER_ROOT/plugins/</code>. Во время работы загружаются только модули, указанные в ключе.</p>
   </div>
-  <div class="home-plugin-flow" aria-label="Развёртывание коммерческой версии в три шага">
+  <div class="home-plugin-flow" aria-label="Лицензионное развёртывание в три шага">
     <div class="home-plugin-flow-step">
       <span class="home-plugin-flow-num">1</span>
       <div>
-        <strong>Лицензия + auth_secret</strong>
-        <div class="home-plugin-flow-desc">Вставьте ключ в <code>[license]</code> и задайте <code>[server].auth_secret</code> (обязателен для старта <code>security</code>)</div>
+        <strong>Укажите лицензию</strong>
+        <div class="home-plugin-flow-desc">Вставьте ключ в <code>[license]</code> (задайте <code>[server].auth_secret</code> или SSO, чтобы включить аутентификацию API)</div>
       </div>
     </div>
     <span class="home-plugin-flow-arrow" aria-hidden="true"></span>
     <div class="home-plugin-flow-step">
       <span class="home-plugin-flow-num">2</span>
       <div>
-        <strong>Разместить файлы плагинов</strong>
-        <div class="home-plugin-flow-desc">Скопируйте файлы из пакета подписки в <code>$SUPER_ROOT/plugins/</code> (<code>security</code> обязателен)</div>
+        <strong>Разместите плагины</strong>
+        <div class="home-plugin-flow-desc">Скопируйте файлы из пакета подписки в <code>$SUPER_ROOT/plugins/</code> (<code>notify</code>, <code>isolation</code>)</div>
       </div>
     </div>
     <span class="home-plugin-flow-arrow" aria-hidden="true"></span>
     <div class="home-plugin-flow-step">
       <span class="home-plugin-flow-num">3</span>
       <div>
-        <strong>Перезапустить superd</strong>
-        <div class="home-plugin-flow-desc">При старте проверяет ключ и требует <code>security</code> + <code>auth_secret</code> — заменять ядро не нужно</div>
+        <strong>Перезапустите superd</strong>
+        <div class="home-plugin-flow-desc">При старте проверяет ключ и загружает разрешённые плагины — заменять ядро не нужно</div>
       </div>
     </div>
   </div>
   <div class="home-plugin-grid">
     <div class="home-plugin-card">
       <div class="home-plugin-card-head">
-<h3>Безопасность и governance</h3>
-        <span class="home-plugin-file">plugins/security.so</span>
+        <h3>Встроенное ядро</h3>
+        <span class="home-plugin-file">superd</span>
       </div>
       <ul class="home-plugin-caps">
-        <li>Многопользовательские Access Tokens (API)-маршрутах</li>
+        <li>Аутентификация — admin secret, API-токены (<code>su_…</code>), OIDC SSO (рекомендуется Signet)</li>
         <li>RBAC — admin, operator, viewer</li>
-        <li>Неизменяемый журнал аудита операций</li>
+        <li>Журнал аудита операций — <code>logs/audit.log</code></li>
+        <li>Встроенная панель — страницы уведомлений при загруженном <code>notify</code></li>
       </ul>
       <div class="home-plugin-links">
         <a href="/docs/02-essentials/authentication">Аутентификация</a>
@@ -53,7 +54,7 @@
     </div>
     <div class="home-plugin-card">
       <div class="home-plugin-card-head">
-<h3>Уведомления о событиях</h3>
+        <h3>Уведомления о событиях</h3>
         <span class="home-plugin-file">plugins/notify.so</span>
       </div>
       <ul class="home-plugin-caps">
@@ -68,7 +69,7 @@
     </div>
     <div class="home-plugin-card">
       <div class="home-plugin-card-head">
-<h3>Изоляция ресурсов</h3>
+        <h3>Изоляция ресурсов</h3>
         <span class="home-plugin-file">plugins/isolation.so</span>
       </div>
       <ul class="home-plugin-caps">
@@ -76,25 +77,11 @@
         <li>Hot-update лимитов без перезапуска процесса</li>
         <li>CLI <code>--cpu</code> / <code>--memory</code></li>
       </ul>
-      <p class="home-plugin-linux-note"><span aria-hidden="true">🐧</span> <strong>Только Linux</strong> — недоступен на macOS, Windows и FreeBSD.</p>
+      <p class="home-plugin-linux-note"><span aria-hidden="true">🐧</span> <strong>Только Linux</strong> — изоляция через cgroups недоступна в macOS, Windows и FreeBSD.</p>
       <div class="home-plugin-links">
         <a href="/docs/05-advanced-management/resource-isolation">Изоляция</a>
       </div>
     </div>
-    <div class="home-plugin-card">
-      <div class="home-plugin-card-head">
-<h3>Web-панель</h3>
-        <span class="home-plugin-file">plugins/ui.so</span>
-      </div>
-      <ul class="home-plugin-caps">
-        <li>Pro‑расширения поверх встроенной OSS‑оболочки Dashboard</li>
-        <li>UI токенов, настройки уведомлений, hot‑reload процессов</li>
-        <li>Пункты меню только при загруженных peer‑плагинах</li>
-      </ul>
-      <div class="home-plugin-links">
-        <a href="/docs/02-essentials/web-ui">Dashboard</a>
-      </div>
-    </div>
   </div>
-  <p class="home-premium-footnote">Одна подписка — все официальные плагины (security, ui Pro‑расширения, уведомления и isolation на Linux). Бесплатный trial и OSS tip: <a href="/go/pro/">Get Super Pro</a>. См. <a href="/docs/07-editions/feature-matrix">матрицу функций</a>.</p>
+  <p class="home-premium-footnote">Одна подписка — официальные плагины включены (уведомления и isolation на Linux). Бесплатный trial и OSS tip: <a href="/go/pro/">Get Super Pro</a>. См. <a href="/docs/07-editions/feature-matrix">матрицу функций</a>.</p>
 </section>

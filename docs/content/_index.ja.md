@@ -1,7 +1,7 @@
 ---
 title: ""
 homeTitle: "Super – Rust製のAPIファースト型プロセスマネージャー"
-description: "Super はオープンソースの API ファースト型 Rust プロセスマネージャー。宣言的な TOML/REST 設定、ヘルスチェック、クラッシュ自動復旧、依存関係オーケストレーション、監査可能なイベント台帳を備え、認証・通知・cgroup 制限をライセンスプラグインで拡張できます。"
+description: "Super はオープンソースの API ファースト型 Rust プロセスマネージャー。宣言的な TOML/REST 設定、ヘルスチェック、クラッシュ自動復旧、依存関係オーケストレーション、監査可能なイベント台帳を備え、OSS 認証（admin secret・名前付き API トークン・OIDC SSO［Signet 推奨］）と RBAC・操作監査を内蔵し、通知・cgroup 制限をライセンスプラグインで拡張できます。"
 width: full
 toc: false
 ---
@@ -17,7 +17,7 @@ toc: false
 <h1 class="hero-title">
 照会・変更・信頼できる<br><em>プロセス制御</em>
 </h1>
-<p class="hero-desc">宣言的な TOML または REST で任意の実行ファイルを管理 — ヘルスチェック、クラッシュ復旧、依存起動順をひとつの Rust バイナリに。ライフサイクルイベントは照会可能な台帳へ。ロールバック付きデプロイ。ガバナンス・通知・cgroup 制限は許可プラグインで追加。</p>
+<p class="hero-desc">宣言的な TOML または REST で任意の実行ファイルを管理 — ヘルスチェック、クラッシュ復旧、依存起動順をひとつの Rust バイナリに。ライフサイクルイベントは照会可能な台帳へ。ロールバック付きデプロイ。通知・cgroup 制限は許可プラグインで追加。</p>
 <div class="hero-actions">
 <a href="/docs/01-getting-started/quick-start/" class="hp-btn hp-btn--primary">はじめる →</a>
 <a href="https://github.com/schiplat/super" class="hp-btn hp-btn--outline" target="_blank" rel="noopener">

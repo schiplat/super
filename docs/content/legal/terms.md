@@ -5,7 +5,7 @@ description: "Terms for Super Pro purchase, delivery, and support."
 toc: true
 ---
 
-**Last updated:** 2026-09-05  
+**Last updated:** 2026-12-16  
 **Contact:** support@ddl.sconts.com  
 **Operator:** Project Super Team
 
@@ -19,12 +19,12 @@ The **Project Super** Community Edition on GitHub remains under its open-source 
 
 One Super Pro subscription unlocks official plugins on the same **`superd` / `super`** binaries you already run, typically including:
 
-- **security** — multi-user Access Tokens, RBAC, audit (required for licensed startup; OSS already has single-admin core auth)
-- **ui** — Dashboard Pro extensions (Tokens, Notify UI, …) on the OSS-embedded shell
-- **notify** — webhook notifications
-- **isolation** — Linux cgroup limits (Linux)
+- **notify** — production alerting (IM/webhook channels, routing, storm suppression)
+- **isolation** — Linux cgroup CPU/memory limits per program
 
-After purchase you receive: a plugin archive for your platform, a signed license key, and a short config snippet (e.g. `[license].key` and `auth_secret`).
+Authentication (`auth_secret`, named API tokens, OIDC SSO with Signet recommended), RBAC, and the operation audit log are built into the OSS core in every edition.
+
+After purchase you receive: a plugin archive for your platform, a signed license key, and a short config snippet (e.g. `[license].key`).
 
 See the [feature matrix](/docs/07-editions/feature-matrix/); guide: [Get Super Pro](/go/pro/).
 
@@ -65,7 +65,7 @@ Support is best-effort via **support@ddl.sconts.com**. We may change prices, che
 
 Software is provided “as is.” To the maximum extent permitted by law, the operator is not liable for indirect, incidental, or lost-profit damages; total liability to you will not exceed the amounts you actually paid for Super Pro in the **12 months** before the claim.
 
-You are responsible for how you deploy Super (bind address, secrets, network exposure). Community Edition leaves the API open on **loopback** by default; set `auth_secret` to enable a single admin Bearer (required for non-loopback binds). Licensed deployments must load the security plugin and configure it correctly.
+You are responsible for how you deploy Super (bind address, secrets, network exposure). Community Edition leaves the API open on **loopback** by default; set `auth_secret` (or enable OIDC SSO) to require authentication on non-loopback binds. Licensed deployments must keep their license key and plugin files intact and configure authentication correctly.
 
 ## 9. Final interpretation
 

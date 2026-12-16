@@ -112,18 +112,36 @@ impl AuthState {
     /// page knows whether the static secret still works and whether SSO is on.
     pub async fn status_response(&self) -> AuthStatusResponse {
         let gate = self.gate();
-        // OSS core serves token CRUD whenever it owns the auth store (the
-        // security plugin sets this true from its own side in licensed mode).
+        // Token CRUD is served whenever the auth store is open.
         let token_management = self.inner.sso.is_some();
-        let has_admin_token = match self.inner.sso.as_ref() {
-            Some(sso) => sso.store().has_active_admin_token().await.unwrap_or(false),
-            None => false,
+        let (has_admin_token, auth_secret_disabled) = match self.inner.sso.as_ref() {
+            Some(sso) => {
+                let store = sso.store();
+                let has_admin = store.has_active_admin_token().await.unwrap_or(false);
+                let mut disabled = store.auth_secret_disabled().await.unwrap_or(false);
+                // Self-heal invariant: a disabled break-glass secret with no
+                // active Admin token left is re-enabled, so the instance can
+                // never lock itself out.
+                if disabled && !has_admin {
+                    if let Err(e) = store.set_auth_secret_disabled(false).await {
+                        tracing::warn!(error = %e, "could not re-enable disabled auth_secret");
+                    } else {
+                        tracing::warn!(
+                            "no active Admin token remains; auth_secret login re-enabled"
+                        );
+                    }
+                    disabled = false;
+                }
+                (has_admin, disabled)
+            }
+            None => (false, false),
         };
+        let secret_usable = gate == super::AuthGate::CoreSecret && self.inner.secret.is_some();
         AuthStatusResponse {
-            auth_secret_disabled: false,
+            auth_secret_disabled,
             has_admin_token,
-            can_disable_auth_secret: false,
-            auth_secret_login_allowed: gate == super::AuthGate::CoreSecret,
+            can_disable_auth_secret: secret_usable && !auth_secret_disabled && has_admin_token,
+            auth_secret_login_allowed: secret_usable && !auth_secret_disabled,
             token_management,
             secret_source: self.inner.secret_source.clone(),
             mode: gate.mode(),
@@ -132,6 +150,41 @@ impl AuthState {
                 available: true,
                 login_path: common::SSO_LOGIN_PATH.to_string(),
             }),
+        }
+    }
+
+    /// Whether the static break-glass secret may authenticate right now.
+    /// Enforces the self-heal invariant on every check: disabled + no active
+    /// Admin token -> re-enable (a transient read failure fails closed).
+    pub async fn secret_login_allowed(&self) -> bool {
+        let Some(sso) = self.inner.sso.as_ref() else {
+            return true;
+        };
+        let store = sso.store();
+        let disabled = match store.auth_secret_disabled().await {
+            Ok(v) => v,
+            Err(e) => {
+                tracing::warn!(error = %e, "cannot read auth settings; rejecting static secret");
+                return false;
+            }
+        };
+        if !disabled {
+            return true;
+        }
+        match store.has_active_admin_token().await {
+            Ok(true) => false,
+            Ok(false) => {
+                if let Err(e) = store.set_auth_secret_disabled(false).await {
+                    tracing::warn!(error = %e, "could not re-enable disabled auth_secret");
+                    return false;
+                }
+                tracing::warn!("no active Admin token remains; auth_secret login re-enabled");
+                true
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "cannot count admin tokens; rejecting static secret");
+                false
+            }
         }
     }
 
@@ -147,7 +200,7 @@ impl AuthState {
     /// a store.
     pub fn refresh_gate(&self) -> anyhow::Result<super::AuthGate> {
         let sso_enabled = self.inner.sso.as_ref().is_some_and(|sso| sso.enabled());
-        let gate = super::AuthGate::resolve(self.inner.secret.as_deref(), false, sso_enabled);
+        let gate = super::AuthGate::resolve(self.inner.secret.as_deref(), sso_enabled);
         self.set_gate(gate)?;
         Ok(gate)
     }
@@ -302,12 +355,37 @@ fn now_secs() -> u64 {
     chrono::Utc::now().timestamp().max(0) as u64
 }
 
+/// Operation audit (`logs/audit.log`): every authenticated API mutation is
+/// recorded after the response is known; reads are skipped (they are not
+/// operations). Best effort — `AuditLog::log` never blocks.
+fn audit_mutation(
+    user: &UserContext,
+    method: &axum::http::Method,
+    path: &str,
+    status: u16,
+    client_ip: Option<&str>,
+) {
+    if matches!(
+        *method,
+        axum::http::Method::GET | axum::http::Method::HEAD | axum::http::Method::OPTIONS
+    ) {
+        return;
+    }
+    let line = super::audit::http_line(
+        Some(user),
+        method.as_str(),
+        path,
+        status,
+        client_ip.unwrap_or("-"),
+    );
+    super::audit::log_line(line);
+}
+
 /// Paths that skip the Bearer check (UI discovery + liveness).
 pub fn is_auth_exempt(path: &str) -> bool {
-    // `/auth/login` is NOT exempt: the shell sends Bearer with the typed secret
-    // (same contract as the security plugin). Status is exempt so capability
-    // discovery works before login. `/metrics` requires Bearer when auth is on
-    // (Prometheus: `authorization.credentials`).
+    // `/auth/login` is NOT exempt: the shell sends Bearer with the typed secret.
+    // Status is exempt so capability discovery works before login. `/metrics`
+    // requires Bearer when auth is on (Prometheus: `authorization.credentials`).
     matches!(
         path,
         "/" | "/health" | "/api/v1/openapi.json" | "/api/v1/auth/status"
@@ -400,9 +478,20 @@ pub async fn core_auth_middleware(
     // Inject the local root identity so admin-only endpoints (SSO settings,
     // reload/shutdown) work in that mode, where nobody can authenticate.
     if gate == super::AuthGate::None {
+        let user = AuthState::root_context();
+        let method = req.method().clone();
+        let peer_ip = peer.map(|ci| ci.0.ip().to_string());
         let mut req = req;
-        req.extensions_mut().insert(AuthState::root_context());
-        return next.run(req).await;
+        req.extensions_mut().insert(user.clone());
+        let response = next.run(req).await;
+        audit_mutation(
+            &user,
+            &method,
+            &path,
+            response.status().as_u16(),
+            peer_ip.as_deref(),
+        );
+        return response;
     }
     if gate == super::AuthGate::Sso && is_sso_public(&path) {
         return next.run(req).await;
@@ -423,13 +512,17 @@ pub async fn core_auth_middleware(
                 // The static secret keeps priority: its success path (root
                 // context, throttle accounting) is byte-for-byte unchanged.
                 if state.secret_matches(&token) {
-                    GateOutcome::Authenticated(AuthState::root_context())
+                    if state.secret_login_allowed().await {
+                        GateOutcome::Authenticated(AuthState::root_context())
+                    } else {
+                        GateOutcome::Unauthorized
+                    }
                 } else {
                     state.token_authenticate(&token).await
                 }
             }
             super::AuthGate::Sso => state.sso_authenticate(&token).await,
-            super::AuthGate::Plugin | super::AuthGate::None => GateOutcome::Unauthorized,
+            super::AuthGate::None => GateOutcome::Unauthorized,
         };
 
         match outcome {
@@ -442,9 +535,19 @@ pub async fn core_auth_middleware(
                 if !policy::is_allowed(&user.role, req.method(), &path) {
                     return forbidden("this account is not allowed to perform that action");
                 }
+                let method = req.method().clone();
+                let peer_ip = peer.map(|ci| ci.0.ip().to_string());
                 let mut req = req;
-                req.extensions_mut().insert(user);
-                return next.run(req).await;
+                req.extensions_mut().insert(user.clone());
+                let response = next.run(req).await;
+                audit_mutation(
+                    &user,
+                    &method,
+                    &path,
+                    response.status().as_u16(),
+                    peer_ip.as_deref(),
+                );
+                return response;
             }
             GateOutcome::Forbidden(reason) => return forbidden(reason),
             GateOutcome::Unavailable(reason) => {

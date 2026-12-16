@@ -12,7 +12,6 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ArrowDown, ArrowUp, Check, Copy, Plus, Trash2 } from 'lucide-vue-next'
 import apiClient from '@/api/client'
-import { useCapabilitiesStore } from '@/stores/capabilities'
 import BasePagination from '@/components/BasePagination.vue'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiDataTable from '@/components/ui/UiDataTable.vue'
@@ -36,7 +35,6 @@ import type {
   SsoSession,
 } from '@/types/sso'
 
-const caps = useCapabilitiesStore()
 const router = useRouter()
 
 interface RuleDraft {
@@ -91,12 +89,10 @@ const breakGlassLabel = computed(() => {
   }
 })
 
-const pluginOwnsAuth = computed(() => caps.security)
 const gate = computed<SsoGate>(() => view.value?.gate ?? 'none')
 const gateLabel: Record<SsoGate, string> = {
   none: 'No authentication',
   secret: 'Static auth_secret',
-  plugin: 'Security plugin',
   sso: 'SSO (OIDC)',
 }
 const gateTone = computed(
@@ -104,7 +100,6 @@ const gateTone = computed(
     ({
       none: 'warning',
       secret: 'info',
-      plugin: 'info',
       sso: 'success',
     })[gate.value] as 'warning' | 'info' | 'success',
 )
@@ -452,25 +447,12 @@ function moveRule(index: number, direction: -1 | 1) {
 }
 
 onMounted(async () => {
-  if (pluginOwnsAuth.value) {
-    loading.value = false
-    return
-  }
   await load()
 })
 </script>
 
 <template>
   <div class="page-stack">
-    <UiNotice
-      v-if="pluginOwnsAuth"
-      tone="info"
-      title="Authentication is managed by the security plugin"
-    >
-      SSO configuration is unavailable while the commercial security plugin owns auth. Its
-      tokens and RBAC apply to this instance.
-    </UiNotice>
-
     <UiNotice v-if="notice" :tone="notice.tone">{{ notice.text }}</UiNotice>
 
     <div
@@ -480,7 +462,7 @@ onMounted(async () => {
       Loading…
     </div>
 
-    <template v-else-if="!pluginOwnsAuth">
+    <template v-else>
       <!-- status strip: the gate, the enable switch, break-glass, and the way out -->
       <div
         class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl bg-card px-5 py-4 ring-1 ring-border/60 shadow-[0_1px_2px_hsl(220_20%_20%/0.04),0_2px_8px_hsl(220_20%_20%/0.03)]"

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { ref, onMounted, computed } from 'vue';
 import {
-  ShieldCheck, AlertTriangle, Lock, Bell, Activity, FileText,
-  LayoutDashboard, ExternalLink, CheckCircle2, Server
+  ShieldCheck, AlertTriangle, Bell, Activity,
+  ExternalLink, CheckCircle2, Server
 } from 'lucide-vue-next';
 import apiClient from '@/api/client';
 import { API_PATHS } from '@/api/paths';
@@ -27,11 +27,8 @@ const licenseData = ref<any>(null);
 const UPGRADE_URL = 'https://super.docs.sconts.com/go/pro/';
 
 const featureMap: Record<string, { label: string; icon: any }> = {
-  audit: { label: 'Audit logging', icon: FileText },
   notify: { label: 'Notifications', icon: Bell },
   cgroups: { label: 'Resource limits', icon: Activity },
-  rbac: { label: 'Access control', icon: Lock },
-  dashboard: { label: 'Dashboard', icon: LayoutDashboard },
 };
 
 const subscriptionStatus = computed(() => licenseData.value?.subscription_status || 'active');
@@ -79,14 +76,12 @@ const displayFeatures = computed(() => {
   const rawFeatures = licenseData.value.features?.length
     ? [...licenseData.value.features]
     : (licenseData.value.grants || []).flatMap((plugin: string) => {
-        if (plugin === 'security') return ['rbac', 'audit'];
+        // `security` / `ui` are retired built-ins: ignore any legacy grants.
+        if (plugin === 'security' || plugin === 'ui') return [];
         if (plugin === 'notify') return ['notify'];
         if (plugin === 'isolation') return ['cgroups'];
-        if (plugin === 'ui') return ['dashboard'];
         return [plugin];
       });
-
-  if (isPremium && !rawFeatures.includes('rbac')) rawFeatures.unshift('rbac');
 
   return rawFeatures.map((code: string) => {
     const map = featureMap[code];
@@ -179,13 +174,12 @@ onMounted(fetchLicense);
           </a>
           <span class="text-xs text-muted-foreground font-mono">superd {{ version }}</span>
           <span
-            v-if="caps.security || caps.notify || caps.isolation"
+            v-if="caps.notify || caps.isolation"
             class="text-xs text-muted-foreground"
           >
             Detected:
-            <span v-if="caps.security">security</span>
-            <span v-if="caps.notify">{{ caps.security ? ' · ' : '' }}notify</span>
-            <span v-if="caps.isolation">{{ (caps.security || caps.notify) ? ' · ' : '' }}isolation</span>
+            <span v-if="caps.notify">notify</span>
+            <span v-if="caps.isolation">{{ caps.notify ? ' · ' : '' }}isolation</span>
           </span>
         </div>
       </div>

@@ -526,16 +526,14 @@ Django releases are usually a **tree** (code + virtualenv + static assets), not 
 
 ## 10. 💎 Licensed extras (same app stack)
 
-Same binaries and `djangoapp.toml`. After `[license].key`, `auth_secret`, and plugins under `$SUPER_ROOT/plugins/` ([Editions](/docs/07-editions/)):
+Same binaries and `djangoapp.toml`. Authentication, RBAC, SSO, and the operation audit log (`logs/audit.log`) are already built into `superd`. A valid `[license].key` plus plugin libraries under `$SUPER_ROOT/plugins/` ([Editions](/docs/07-editions/)) add:
 
 | Plugin | Fit for this tutorial |
 | :--- | :--- |
-| **security** | Token auth / RBAC / audit when the API leaves loopback |
-| **ui** | Pro Dashboard extensions (Tokens, Notify, hot-reload) when licensed |
 | **notify** | IM/webhook when `worker` or `web` goes Fatal |
 | **isolation** (Linux) | cgroup caps on `worker` so a poison task cannot starve Gunicorn |
 
-Enable checklist: [Licensed deployments require security](/docs/02-essentials/authentication#licensed-deployments-require-security).
+How plugins load: [Licensed deployments](/docs/02-essentials/authentication#licensed-deployments).
 
 ---
 

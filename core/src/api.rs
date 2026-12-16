@@ -1105,7 +1105,7 @@ async fn system_stats(State(state): State<AppState>) -> Result<Json<SystemStats>
     Ok(Json(stats))
 }
 
-/// Verified subscription license (requires auth when security plugin is loaded).
+/// Verified subscription license (requires auth whenever a gate is active).
 #[utoipa::path(
     get,
     path = "/api/v1/system/license",

@@ -5,7 +5,7 @@ use tempfile::TempDir;
 #[test]
 fn intent_when_plugins_present() {
     let config = ServerConfig::default();
-    assert!(licensed_deployment_intent(&config, &["security".into()]));
+    assert!(licensed_deployment_intent(&config, &["notify".into()]));
 }
 
 #[test]
@@ -51,6 +51,6 @@ fn scan_plugin_stems_finds_libs() {
     let tmp = TempDir::new().unwrap();
     let plugins = tmp.path().join("plugins");
     std::fs::create_dir_all(&plugins).unwrap();
-    std::fs::write(plugins.join("security.so"), b"x").unwrap();
-    assert_eq!(scan_plugin_stems(&plugins), vec!["security"]);
+    std::fs::write(plugins.join("notify.so"), b"x").unwrap();
+    assert_eq!(scan_plugin_stems(&plugins), vec!["notify"]);
 }

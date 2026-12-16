@@ -125,8 +125,8 @@ def arm_block(name, generated):
         block["control_plane_product_default"] = {
             "kind": "http",
             "bind": "127.0.0.1:9002",
-            "auth": False if name == "super-oss" else "security_plugin_plus_auth_secret",
-            "note": "OSS: loopback, no API auth. Non-loopback requires auth_secret or security plugin.",
+            "auth": "core_auth_built_in",
+            "note": "Loopback open by default; non-loopback requires auth_secret or OIDC SSO. Auth is built into superd in every edition.",
         }
         block["logging_notes"] = [
             "Child stdout/stderr files under storage.log_dir; rotation is built into OSS (bench disables backups).",
@@ -137,9 +137,9 @@ def arm_block(name, generated):
         ]
         if name == "super-pro":
             block["pro_extra_steps"] = [
-                "Copy security.* and isolation.* into $SUPER_ROOT/plugins/ (no lib prefix).",
+                "Copy notify.* / isolation.* into $SUPER_ROOT/plugins/ (no lib prefix).",
                 "Set [license].key (vendor-issued; not in git) and auth_secret.",
-                "Licensed startup hard-fails without security plugin + auth_secret.",
+                "A valid license loads granted plugins; non-loopback still needs an auth gate (auth_secret or SSO).",
             ]
             plugins = os.environ.get("SUPER_BENCH_PLUGINS_DIR")
             block["plugins_dir_env_set"] = bool(plugins)

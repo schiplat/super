@@ -14,7 +14,7 @@ Unlike Supervisor (which uses XML-RPC) or Systemd (which relies on D-Bus/C bindi
 
 *   **Base URL**: `http://localhost:9002/api`
 *   **Format**: JSON Request / JSON Response
-*   **Authentication**: Bearer token when the `security` plugin is loaded; otherwise open (OSS default).
+*   **Authentication**: Bearer token when auth is on (`auth_secret` set or SSO enabled); otherwise open (loopback default).
 
 ## Scenario 1: Auto-Remediation Script
 

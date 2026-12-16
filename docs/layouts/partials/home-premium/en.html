@@ -7,14 +7,14 @@
       </h2>
       <a class="home-premium-cta" href="/go/pro/">Get Super Pro</a>
     </div>
-    <p class="home-section-lead">One <code>superd</code> binary for everyone. Optional capabilities ship as signed <strong>plugins</strong> — add a vendor-supplied <code>[license].key</code> and a <code>[server].auth_secret</code> to <code>conf/super.toml</code>, then place authorized libraries under <code>$SUPER_ROOT/plugins/</code>. Only modules named in the key are loaded at runtime.</p>
+    <p class="home-section-lead">One <code>superd</code> binary for everyone. Authentication, RBAC, SSO, the operation audit log, and the embedded dashboard are <strong>built in</strong>. Optional capabilities ship as signed <strong>plugins</strong> — add a vendor-supplied <code>[license].key</code> to <code>conf/super.toml</code>, then place authorized libraries under <code>$SUPER_ROOT/plugins/</code>. Only modules named in the key are loaded at runtime.</p>
   </div>
   <div class="home-plugin-flow" aria-label="Licensed deployment in three steps">
     <div class="home-plugin-flow-step">
       <span class="home-plugin-flow-num">1</span>
       <div>
-        <strong>Configure license + auth_secret</strong>
-        <div class="home-plugin-flow-desc">Paste the vendor-supplied key into <code>[license]</code> and set <code>[server].auth_secret</code> (required for <code>security</code> startup / bootstrap)</div>
+        <strong>Configure license</strong>
+        <div class="home-plugin-flow-desc">Paste the vendor-supplied key into <code>[license]</code> (set <code>[server].auth_secret</code> or SSO to require API authentication)</div>
       </div>
     </div>
     <span class="home-plugin-flow-arrow" aria-hidden="true"></span>
@@ -22,7 +22,7 @@
       <span class="home-plugin-flow-num">2</span>
       <div>
         <strong>Deploy plugin libraries</strong>
-        <div class="home-plugin-flow-desc">Copy files from your subscription delivery package into <code>$SUPER_ROOT/plugins/</code> (<code>security</code> is mandatory)</div>
+        <div class="home-plugin-flow-desc">Copy files from your subscription delivery package into <code>$SUPER_ROOT/plugins/</code> (<code>notify</code>, <code>isolation</code>)</div>
       </div>
     </div>
     <span class="home-plugin-flow-arrow" aria-hidden="true"></span>
@@ -30,20 +30,21 @@
       <span class="home-plugin-flow-num">3</span>
       <div>
         <strong>Restart superd</strong>
-        <div class="home-plugin-flow-desc">On startup the service validates the key, requires <code>security</code> + <code>auth_secret</code>, and enables matching features — no need to replace the core binary</div>
+        <div class="home-plugin-flow-desc">On startup the service validates the key and loads the granted plugins — no need to replace the core binary</div>
       </div>
     </div>
   </div>
   <div class="home-plugin-grid">
     <div class="home-plugin-card">
       <div class="home-plugin-card-head">
-        <h3>Security &amp; Governance</h3>
-        <span class="home-plugin-file">plugins/security.so</span>
+        <h3>Built-in core</h3>
+        <span class="home-plugin-file">superd</span>
       </div>
       <ul class="home-plugin-caps">
-        <li>Multi-user Access Tokens on API routes</li>
+        <li>Auth — admin secret, named API tokens (<code>su_…</code>), OIDC SSO (Signet recommended)</li>
         <li>RBAC roles — admin, operator, viewer</li>
-        <li>Immutable operation audit log</li>
+        <li>Operation audit log — <code>logs/audit.log</code></li>
+        <li>Embedded Dashboard — including Notify pages when <code>notify</code> is loaded</li>
       </ul>
       <div class="home-plugin-links">
         <a href="/docs/02-essentials/authentication">Authentication</a>
@@ -81,20 +82,6 @@
         <a href="/docs/05-advanced-management/resource-isolation">Resource isolation</a>
       </div>
     </div>
-    <div class="home-plugin-card">
-      <div class="home-plugin-card-head">
-        <h3>Dashboard</h3>
-        <span class="home-plugin-file">plugins/ui.so</span>
-      </div>
-      <ul class="home-plugin-caps">
-        <li>Pro extensions on the OSS-embedded Dashboard shell</li>
-        <li>Access Tokens UI, Notification Settings, process hot-reload</li>
-        <li>Nav entries appear only when peer plugins are loaded</li>
-      </ul>
-      <div class="home-plugin-links">
-        <a href="/docs/02-essentials/web-ui">Dashboard</a>
-      </div>
-    </div>
   </div>
-  <p class="home-premium-footnote">One subscription — all official plugins included (security, ui Pro extensions, notifications, and Linux isolation). See <a href="/go/pro/">Get Super Pro</a> for the free trial and optional OSS tip. Compare editions in the <a href="/docs/07-editions/feature-matrix">feature matrix</a>.</p>
+  <p class="home-premium-footnote">One subscription — official plugins included (notifications and Linux isolation). See <a href="/go/pro/">Get Super Pro</a> for the free trial and optional OSS tip. Compare editions in the <a href="/docs/07-editions/feature-matrix">feature matrix</a>.</p>
 </section>

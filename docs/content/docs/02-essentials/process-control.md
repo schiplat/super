@@ -121,5 +121,5 @@ Consequences worth knowing:
 
 ## See also
 
-- [Authentication](/docs/02-essentials/authentication/) — Bearer / `--token` when core auth or `security` is active
+- [Authentication](/docs/02-essentials/authentication/) — Bearer / `--token` when auth is active
 - [CLI Reference](/docs/06-internals/cli-reference/) — complete command and flag list

@@ -18,11 +18,11 @@ The `[server]` section controls the `superd` daemon itself. Example from `conf/s
 host = "127.0.0.1"
 port = 9002
 
-# Optional: enable admin Bearer auth (required for non-loopback binds)
+# Optional: enable admin Bearer auth (required for non-loopback binds unless SSO is enabled)
 # auth_secret = "your-own-long-random-string"
 
 # Failed-auth throttling: 20 failures within 60s lock that IP out for the
-# window. Applies to Bearer and security-plugin auth. 0 disables.
+# window. Applies to Bearer/token auth. 0 disables.
 # auth_max_failures = 20
 # auth_failure_window = 60
 
@@ -55,7 +55,7 @@ Super defaults to **restrictive, fail-closed** behaviour in OSS. You can opt int
 
 | Area | Default behaviour | How to change (if you accept the risk) |
 | :--- | :--- | :--- |
-| **API bind / auth** | Loopback open; non-loopback requires `auth_secret` (or `security` when licensed) | Set `auth_secret` — see [Authentication](/docs/02-essentials/authentication/) |
+| **API bind / auth** | Loopback open; non-loopback requires an auth gate (`auth_secret` or [OIDC SSO](/docs/02-essentials/sso/)) | Set `auth_secret` or enable SSO — see [Authentication](/docs/02-essentials/authentication/) |
 | **Custom log paths** | `stdout_logfile` / `stderr_logfile` must resolve under `storage.log_dir` | Use paths inside `log_dir` (relative paths are joined there) |
 | **OTA downloads** | Remote URLs must be **HTTPS**; cloud metadata endpoints blocked | Use HTTPS release URLs; loopback HTTP allowed for local dev only |
 | **Health HTTP probes** | `http://` and `https://` only; no file or exotic schemes | Point probes at your service URLs |

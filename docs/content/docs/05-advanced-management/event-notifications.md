@@ -12,7 +12,7 @@ description: "Real-time alerts via Webhooks and IM, with storm suppression (cool
 Super acts as an intelligent observer. Instead of just logging errors, it can actively push events to external systems like Slack, Microsoft Teams, or your company's internal IM tools.
 
 > [!TIP] Production alerting without notification storms
-> A flapping process can generate dozens of alerts per minute. The licensed **`notify`** plugin includes **[Storm Suppression](#storm-suppression)** — per-channel **delivery strategies** (`immediate`, `cooldown`, `batch`) plus global **inhibition rules** (When → Mute targets → For) so related events do not flood every webhook. Configure in `conf/notify.toml` or the Dashboard **Notification Settings** (requires the **`ui`** plugin as well — see [Dashboard](/docs/02-essentials/web-ui)); changes apply on `super reload`.
+> A flapping process can generate dozens of alerts per minute. The licensed **`notify`** plugin includes **[Storm Suppression](#storm-suppression)** — per-channel **delivery strategies** (`immediate`, `cooldown`, `batch`) plus global **inhibition rules** (When → Mute targets → For) so related events do not flood every webhook. Configure in `conf/notify.toml` or the Dashboard **Notification Settings** pages (built into the shell whenever the `notify` plugin is loaded — see [Dashboard](/docs/02-essentials/web-ui)); changes apply on `super reload`.
 
 ## Configuration
 
@@ -206,7 +206,7 @@ triggers = ["*"]
 [channels.config]
 url = "https://api.my-company.com/v1/alerts"
 secret = "my-super-secret-key-888"
-headers = { Authorization = "Bearer sk-123456", X-Custom-Auth = "super-admin" }
+headers = { Authorization = "Bearer su_123456", X-Custom-Auth = "super-admin" }
 ```
 
 Sends the raw Super JSON envelope (see [Default Envelope](#default-envelope-webhook-type) below).
@@ -833,4 +833,4 @@ Program-scoped webhook markdown always includes **Program ID** (UUID) next to th
 | Template rendering fails | Invalid Handlebars syntax | Check template for unclosed `{{ }}` or undefined variables |
 | `log_tail` missing in notification | `include_log_tail = false` or not a `process_fatal` event | Set `include_log_tail = true`; log tail only appears on `process_fatal` |
 | Sensitive fields visible in API | Using Admin token | Non-Admin users see redacted fields; this is expected |
-| Delivery tab empty after events | Old UI plugin / daemon | Redeploy `notify` + `ui` plugins and restart `superd`; confirm `data/notify_delivery.db` exists |
+| Delivery tab empty after events | Old daemon / plugin | Redeploy the `notify` plugin (Notifications pages are built into the dashboard shell) and restart `superd`; confirm `data/notify_delivery.db` exists |

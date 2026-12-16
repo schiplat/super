@@ -1,12 +1,16 @@
 //! Generic HTTP bridge for optional `super_plugin_http_v1` exports.
+//!
+//! Plugins contribute extra API routes (`list_routes` + `handle_api`) that are
+//! merged into the core router and guarded by the single core auth middleware.
+//! Authentication, RBAC, and operation audit are core-owned; the ABI has no
+//! auth hooks.
 
 use crate::SystemPaths;
 use crate::plugin::loader::PluginRuntime;
 use axum::{
     Json, Router,
-    extract::{ConnectInfo, State},
-    http::{Method, StatusCode, header},
-    middleware::Next,
+    extract::State,
+    http::{StatusCode, header},
     response::{IntoResponse, Response},
     routing::MethodRouter,
 };
@@ -16,7 +20,6 @@ use libloading::Library;
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::ffi::CString;
-use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -25,15 +28,7 @@ use tracing::warn;
 #[derive(Clone)]
 struct HttpPluginHandle {
     init: Option<common::plugin_http_abi::HttpInitFn>,
-    authenticate: Option<common::plugin_http_abi::HttpAuthFn>,
-    authorize: Option<common::plugin_http_abi::HttpRbacFn>,
-    audit_request: Option<common::plugin_http_abi::HttpAuditFn>,
     handle_api: common::plugin_http_abi::HttpApiFn,
-}
-
-#[derive(Clone)]
-struct PluginAuthContext {
-    ctx_json: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -53,9 +48,6 @@ impl HttpPluginHandle {
         }
         Ok(Self {
             init: vtable.init,
-            authenticate: vtable.authenticate,
-            authorize: vtable.authorize,
-            audit_request: vtable.audit_request,
             handle_api: vtable
                 .handle_api
                 .ok_or_else(|| anyhow::anyhow!("HTTP plugin missing handle_api"))?,
@@ -141,14 +133,9 @@ impl HttpPluginHandle {
 
 /// Response buffer for plugin `handle_api` calls on the request hot path.
 /// Transient per in-flight plugin request; sized for typical JSON payloads
-/// (token lists, audit queries). Larger answers fail closed rather than
-/// truncating — a true streaming contract needs an ABI version bump.
+/// (notification config, delivery history). Larger answers fail closed rather
+/// than truncating — a true streaming contract needs an ABI version bump.
 const PLUGIN_API_BUF_LEN: usize = 256 * 1024;
-
-/// Context buffer for plugin `authenticate` calls. Holds the user-context
-/// JSON (or the code-4 detail); oversized answers collapse to the fail-closed
-/// path instead of being trusted truncated.
-const PLUGIN_AUTH_BUF_LEN: usize = 8192;
 
 /// Outcome of one bounded plugin `handle_api` call.
 enum ApiCallOutcome {
@@ -213,14 +200,16 @@ fn list_routes(vtable: &SuperPluginHttpV1) -> anyhow::Result<Vec<RouteSpec>> {
     Ok(serde_json::from_str(json)?)
 }
 
-/// Merge plugin HTTP routes and apply auth middleware when a plugin provides it.
+/// Merge plugin HTTP routes into the core router.
 ///
-/// Returns the merged router and whether API authentication is active.
+/// Core routes are registered first; plugins only add non-conflicting paths.
+/// Auth, RBAC, and audit stay in the core middleware chain wrapping the whole
+/// router, so plugin routes inherit the same single gate.
 pub fn attach_http_plugins(
     router: Router,
     runtime: &PluginRuntime,
     paths: &SystemPaths,
-) -> anyhow::Result<(Router, bool)> {
+) -> anyhow::Result<Router> {
     let loaded_plugins: Vec<_> = runtime
         .plugin_versions
         .iter()
@@ -238,7 +227,6 @@ pub fn attach_http_plugins(
     let init_payload = init_json.to_string();
 
     let mut plugin_routes: Vec<(RouteSpec, Arc<HttpPluginHandle>)> = Vec::new();
-    let mut auth_plugin: Option<Arc<HttpPluginHandle>> = None;
 
     for plugin_id in &runtime.loaded_ids {
         let Some(library) = runtime.library(plugin_id) else {
@@ -251,10 +239,6 @@ pub fn attach_http_plugins(
         let routes = list_routes(&vtable)?;
         let handle = Arc::new(HttpPluginHandle::from_vtable(vtable)?);
         handle.init(&init_payload)?;
-
-        if handle.authenticate.is_some() && auth_plugin.is_none() {
-            auth_plugin = Some(handle.clone());
-        }
 
         for route in routes {
             if is_core_reserved_route(&route.method, &route.path) {
@@ -269,7 +253,7 @@ pub fn attach_http_plugins(
     }
 
     if plugin_routes.is_empty() {
-        return Ok((router, false));
+        return Ok(router);
     }
 
     let mut grouped: HashMap<String, (Arc<HttpPluginHandle>, Vec<String>)> = HashMap::new();
@@ -300,26 +284,7 @@ pub fn attach_http_plugins(
         plugin_router = plugin_router.route(&path, method_router.with_state(handle));
     }
 
-    // Core routes registered first; plugins only add non-conflicting paths.
-    let mut router = router.merge(plugin_router);
-
-    if let Some(handle) = auth_plugin.clone() {
-        router = router
-            .layer(axum::middleware::from_fn_with_state(
-                handle.clone(),
-                plugin_rbac_middleware,
-            ))
-            .layer(axum::middleware::from_fn_with_state(
-                handle.clone(),
-                plugin_audit_middleware,
-            ))
-            .layer(axum::middleware::from_fn_with_state(
-                handle,
-                plugin_auth_middleware,
-            ));
-    }
-
-    Ok((router, auth_plugin.is_some()))
+    Ok(router.merge(plugin_router))
 }
 
 async fn plugin_api_handler(
@@ -333,10 +298,12 @@ async fn plugin_api_handler(
         Some(q) if !q.is_empty() => format!("{}?{q}", req.uri().path()),
         _ => req.uri().path().to_string(),
     };
+    // The core auth middleware injects the authenticated UserContext; plugins
+    // receive it as JSON (empty when the gate is open / loopback).
     let ctx_json = req
         .extensions()
-        .get::<PluginAuthContext>()
-        .map(|c| c.ctx_json.clone())
+        .get::<UserContext>()
+        .map(|u| serde_json::to_string(u).unwrap_or_default())
         .unwrap_or_default();
     let body = axum::body::to_bytes(req.into_body(), 1024 * 1024)
         .await
@@ -384,238 +351,6 @@ fn api_response(status: u16, body: String) -> Response {
         header::HeaderValue::from_static("application/json"),
     );
     resp
-}
-
-async fn plugin_auth_middleware(
-    State(handle): State<Arc<HttpPluginHandle>>,
-    peer: Option<axum::Extension<axum::extract::ConnectInfo<std::net::SocketAddr>>>,
-    mut req: axum::extract::Request,
-    next: Next,
-) -> Response {
-    let Some(authenticate) = handle.authenticate else {
-        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
-    };
-
-    // Same per-IP failed-auth throttle the OSS Bearer path uses (Unix-socket
-    // connections have no peer address and skip it). Authentication runs
-    // BEFORE the lockout probe so a valid credential still works (and clears
-    // the counter) while an IP is locked out; the throttle only gates
-    // requests the plugin rejected.
-    let peer_ip = peer.map(|ci| ci.0.ip());
-    let throttle = crate::auth::AuthThrottle::shared();
-
-    let path = req.uri().path();
-    let auth = req
-        .headers()
-        .get(header::AUTHORIZATION)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("");
-    // `?token=` is a WebSocket-only fallback (matches OSS core auth); REST
-    // requests must use the Authorization header so secrets stay out of
-    // proxy/audit logs.
-    let query = if path == "/ws" {
-        req.uri().query().unwrap_or("")
-    } else {
-        ""
-    };
-
-    let Ok(path_c) = CString::new(path) else {
-        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
-    };
-    let auth_c = CString::new(auth).unwrap_or_default();
-    let query_c = CString::new(query).unwrap_or_default();
-    let mut buf = vec![0u8; PLUGIN_AUTH_BUF_LEN];
-
-    // `None` = plugin did not answer within PLUGIN_FFI_TIMEOUT: fail closed
-    // (5xx), never fail open on a slow/hung authentication hook. The buffer is
-    // moved into the bounded call; on code 0 the answer is read back from it.
-    let Some((code, ctx_json)) = handle
-        .bounded_ffi(move || unsafe {
-            // SAFETY: the three input pointers are valid NUL-terminated `CString`s
-            // and `buf` is a valid writable buffer of `buf.len()` bytes, all
-            // outliving the call; `authenticate` is a checked vtable entry point.
-            let code = authenticate(
-                path_c.as_ptr(),
-                auth_c.as_ptr(),
-                query_c.as_ptr(),
-                buf.as_mut_ptr().cast(),
-                buf.len(),
-            );
-            // A plugin that fills the whole buffer without a NUL violated the
-            // ABI (response did not fit): collapse to `None` so code 0 fails
-            // closed with 500 instead of trusting a truncated context.
-            let ctx = buf
-                .iter()
-                .position(|&b| b == 0)
-                .and_then(|nul| std::str::from_utf8(&buf[..nul]).ok().map(str::to_string));
-            (code, ctx)
-        })
-        .await
-    else {
-        warn!("Plugin authenticate timed out for {path}");
-        return StatusCode::GATEWAY_TIMEOUT.into_response();
-    };
-
-    match code {
-        3 => next.run(req).await,
-        0 => {
-            let Some(json) = ctx_json else {
-                return StatusCode::INTERNAL_SERVER_ERROR.into_response();
-            };
-            if let Some(ip) = peer_ip {
-                throttle.record_success(ip);
-            }
-            req.extensions_mut().insert(PluginAuthContext {
-                ctx_json: json.clone(),
-            });
-            if let Ok(user) = serde_json::from_str::<UserContext>(&json) {
-                req.extensions_mut().insert(user);
-            }
-            next.run(req).await
-        }
-        1 | 4 => {
-            if let Some(ip) = peer_ip {
-                if !throttle.allowed(ip) {
-                    return (
-                        StatusCode::TOO_MANY_REQUESTS,
-                        Json(serde_json::json!({
-                            "status": "error",
-                            "message": "too many failed auth attempts; retry later",
-                        })),
-                    )
-                        .into_response();
-                }
-                throttle.record_failure(ip);
-            }
-            if code == 1 {
-                warn!("Unauthorized access to {}", path);
-                return (
-                    StatusCode::UNAUTHORIZED,
-                    Json(serde_json::json!({
-                        "status": "error",
-                        "message": "unauthorized",
-                    })),
-                )
-                    .into_response();
-            }
-            let detail = ctx_json.as_deref().unwrap_or("").trim();
-            let body = if detail.starts_with('{') {
-                serde_json::from_str::<serde_json::Value>(detail).unwrap_or_else(|_| {
-                    serde_json::json!({
-                        "status": "error",
-                        "message": "unauthorized",
-                    })
-                })
-            } else {
-                serde_json::json!({
-                    "status": "error",
-                    "message": if detail.is_empty() {
-                        "unauthorized"
-                    } else {
-                        detail
-                    },
-                })
-            };
-            warn!("Unauthorized access to {} ({})", path, body);
-            (StatusCode::UNAUTHORIZED, Json(body)).into_response()
-        }
-        _ => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
-    }
-}
-
-async fn plugin_rbac_middleware(
-    State(handle): State<Arc<HttpPluginHandle>>,
-    req: axum::extract::Request,
-    next: Next,
-) -> Result<Response, StatusCode> {
-    let authorize = handle.authorize.ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
-    let Some(ctx) = req.extensions().get::<PluginAuthContext>() else {
-        return Ok(next.run(req).await);
-    };
-
-    let path = req.uri().path();
-    let method = req.method().as_str();
-    let path_c = CString::new(path).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let method_c = CString::new(method).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let ctx_c = CString::new(ctx.ctx_json.as_str()).unwrap_or_default();
-
-    // Timeout also fails closed here: a hung authorize hook yields 500 (mapped
-    // from the Err below), not an implicit allow.
-    // SAFETY: all three pointers are valid NUL-terminated `CString`s that
-    // outlive the call; `authorize` is a checked vtable entry point.
-    let code = handle
-        .bounded_ffi(move || unsafe {
-            authorize(path_c.as_ptr(), method_c.as_ptr(), ctx_c.as_ptr())
-        })
-        .await;
-    match code {
-        Some(0) => Ok(next.run(req).await),
-        Some(_) => {
-            warn!("Forbidden access to {}", path);
-            Err(StatusCode::FORBIDDEN)
-        }
-        None => {
-            warn!("Plugin authorize timed out for {path}");
-            Err(StatusCode::INTERNAL_SERVER_ERROR)
-        }
-    }
-}
-
-async fn plugin_audit_middleware(
-    State(handle): State<Arc<HttpPluginHandle>>,
-    req: axum::extract::Request,
-    next: Next,
-) -> Result<Response, StatusCode> {
-    let audit_request = handle
-        .audit_request
-        .ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
-    let method = req.method().clone();
-    if method == Method::GET || method == Method::OPTIONS || method == Method::HEAD {
-        return Ok(next.run(req).await);
-    }
-
-    let path = req.uri().path().to_string();
-    let ctx_json = req
-        .extensions()
-        .get::<PluginAuthContext>()
-        .map(|c| c.ctx_json.clone())
-        .unwrap_or_default();
-    let ip = req
-        .extensions()
-        .get::<ConnectInfo<SocketAddr>>()
-        .map(|ci| ci.0.ip().to_string())
-        .unwrap_or_else(|| "-".to_string());
-
-    let response = next.run(req).await;
-    let status = response.status().as_u16();
-
-    let ctx_c = CString::new(ctx_json.as_str()).unwrap_or_default();
-    let method_c = CString::new(method.as_str()).unwrap_or_default();
-    let path_c = CString::new(path.as_str()).unwrap_or_default();
-    let ip_c = CString::new(ip).unwrap_or_default();
-
-    // Best effort: the response is already computed, so a timed-out audit hook
-    // is only logged — the request result is never altered (audit must not
-    // become a availability lever either way).
-    if handle
-        .bounded_ffi(move || unsafe {
-            // SAFETY: all four pointers are valid NUL-terminated `CString`s that
-            // outlive the call; `audit_request` is a checked vtable entry point.
-            audit_request(
-                ctx_c.as_ptr(),
-                method_c.as_ptr(),
-                path_c.as_ptr(),
-                status,
-                ip_c.as_ptr(),
-            );
-        })
-        .await
-        .is_none()
-    {
-        warn!("Plugin audit_request timed out for {method} {path}");
-    }
-
-    Ok(response)
 }
 
 #[cfg(test)]

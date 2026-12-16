@@ -4,16 +4,17 @@ weight: 4
 description: "Track 'Who did What and When'."
 ---
 
-> [!IMPORTANT] Licensed feature — `security` plugin
-> This page covers a **licensed feature** provided by the **`security` plugin**, which is included with every subscription and **required for licensed startup**. It needs a valid `[license].key`, the plugin library in `$SUPER_ROOT/plugins/`, and `auth_secret`. OSS `superd` without the plugin writes no audit log.
+Operation auditing is **built into `superd` in every edition**: the core writes `logs/audit.log` directly — no plugin or license is required. Authentication events (SSO sign-ins, denied identities, sessions) stay in `data/auth.db` and are shown on Settings → SSO; the operation audit log below is a separate file.
 
-### Audit Logging 💎
+### Audit Logging
 
-For compliance and security analysis, knowing the current state isn't enough—you need a history of changes. Super maintains a secure, write-only audit log of all administrative actions.
+For compliance and security analysis, knowing the current state isn't enough—you need a history of changes. Super appends every **authenticated API mutation** (any non-GET request) to a write-only audit log, plus system lifecycle lines for a complete timeline. Reads are not operations and are skipped.
+
+Writes are **best-effort** on a bounded background queue — a slow disk never becomes an availability lever for the API. If the queue fills, the line is dropped with a stderr notice.
 
 ## Log Format
 
-Audit logs are stored separately from application logs, typically in `./logs/audit.log`. They follow a structured text format:
+Audit logs are stored separately from application logs, in `$SUPER_ROOT/logs/audit.log` (or the configured log directory). They follow a structured text format:
 
 ```text
 [TIMESTAMP] IP=... User=[NAME (ROLE)] Action=METHOD Path=URI Status=CODE

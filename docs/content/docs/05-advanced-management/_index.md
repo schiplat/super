@@ -1,11 +1,11 @@
 ---
-title: "Advanced Management 💎"
+title: "Advanced Management"
 weight: 6
-description: "Licensed Super Pro plugins: RBAC, audit, cgroup isolation, and production alerting."
+description: "Licensed Super Pro plugins (cgroup isolation, alerting) and the built-in RBAC and operation audit."
 ---
 
 > [!NOTE]
-> Pages in this section cover **subscription plugins** (`security`, `isolation`, `notify`, and Dashboard Pro extensions via **`ui`**). OSS already includes an [embedded Dashboard](/docs/02-essentials/web-ui/) and [core authentication](/docs/02-essentials/authentication/) — those live under **Essentials**. Each page below states which plugin it requires.
+> **Access Control (RBAC)** and **Operation Audit** are built into `superd` in every edition — they live here because they are day-to-day governance tools, not because they need a license. The remaining pages cover **subscription plugins**: **`isolation`** (Linux cgroup limits) and **`notify`** (production alerting). Each page states what it requires.
 
 > [!TIP] Free 90-day trial
 > Super Pro is available with a **free 90-day trial license** ([Portal claim](https://platform.ddl.sconts.com/portal/claim?product=super-pro&plan=first-trials-001)). Compare editions in the [feature matrix](/docs/07-editions/feature-matrix/).
@@ -14,12 +14,12 @@ As your infrastructure grows — shared hosts, public binds, regulated environme
 
 ### In this section
 
-*   [**Access Control (RBAC)**](./access-control): Viewer / Operator / Admin roles (`security`).
-*   [**Operation Audit**](./operation-audit): Compliance logging for API mutations (`security`).
+*   [**Access Control (RBAC)**](./access-control): Viewer / Operator / Admin roles for API tokens and SSO sessions (built-in).
+*   [**Operation Audit**](./operation-audit): `logs/audit.log` — every authenticated API mutation (built-in).
 *   [**Resource Isolation**](./resource-isolation): CPU and memory limits via cgroups (`isolation`, Linux).
 *   [**Event Notifications**](./event-notifications): IM/webhook alerts with **storm suppression** — cooldown, batch summaries, and cross-event inhibition (`notify`).
 
-Related Essentials (always available in OSS):
+Related Essentials (always available):
 
-*   [**Authentication**](/docs/02-essentials/authentication/) — single admin secret; multi-user Access Tokens when `security` is loaded
-*   [**Dashboard**](/docs/02-essentials/web-ui/) — embedded shell; Pro UI extensions (Access Tokens UI, Notification Settings, hot-reload) via the **`ui`** plugin when peer plugins are loaded
+*   [**Authentication**](/docs/02-essentials/authentication/) — `auth_secret`, named API tokens (`su_…`), [OIDC SSO](/docs/02-essentials/sso/) (Signet recommended).
+*   [**Dashboard**](/docs/02-essentials/web-ui/) — embedded shell; its **Notifications** page appears when the `notify` plugin is loaded.

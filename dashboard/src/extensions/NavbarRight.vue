@@ -5,7 +5,6 @@ import { LogOut, ChevronDown, ShieldCheck, Wifi, WifiOff } from 'lucide-vue-next
 import { useRouter } from 'vue-router';
 import { ref } from 'vue';
 import apiClient from '@/api/client';
-import Slot from '@/slots/Slot.vue';
 
 const authStore = useAuthStore();
 const programStore = useProgramStore();
@@ -108,12 +107,6 @@ async function handleLogout() {
         <div class="px-3 py-2 text-xs uppercase tracking-wider font-bold text-muted-foreground/40 select-none">
           Account
         </div>
-
-        <!-- STABLE: nav.account — plugins need navigate/close. Do not change :context without tests/slots.spec.ts review. -->
-        <Slot
-          name="nav.account"
-          :context="{ navigate: navigateTo, close: closeUserMenu }"
-        />
 
         <a
           href="/license"

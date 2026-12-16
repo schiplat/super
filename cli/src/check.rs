@@ -171,7 +171,7 @@ pub fn run(file_path: Option<PathBuf>, check_port_availability: bool) -> anyhow:
         );
     }
 
-    let licensed_ready = check_licensed_deployment(&path, &config, &mut errors, &mut warnings);
+    check_licensed_deployment(&path, &config, &mut errors, &mut warnings);
 
     let has_auth_secret = config
         .server
@@ -180,15 +180,11 @@ pub fn run(file_path: Option<PathBuf>, check_port_availability: bool) -> anyhow:
         .map(str::trim)
         .is_some_and(|s| !s.is_empty());
 
-    if !licensed_ready
-        && !is_loopback_bind_host(&config.server.host)
-        && !socket_only
-        && !has_auth_secret
-    {
+    if !is_loopback_bind_host(&config.server.host) && !socket_only && !has_auth_secret {
         errors.push(format!(
             "Server binds to {} without authentication. \
              Set [server].auth_secret in conf/super.toml, bind to 127.0.0.1, \
-             or load the security plugin at runtime.",
+             or configure SSO in the dashboard.",
             config.server.host
         ));
     }
@@ -535,16 +531,16 @@ fn resolve_config_path(user_path: Option<PathBuf>) -> anyhow::Result<PathBuf> {
     ))
 }
 
-/// When a valid license is configured, mirror superd startup requirements.
-/// Returns `true` when licensed mode is expected to start successfully (security + auth).
+/// When a license key is configured, mirror superd's verification outcome.
+/// Auth is always core-owned, so a valid license never requires a plugin file.
 fn check_licensed_deployment(
     config_path: &Path,
     config: &ServerConfig,
     errors: &mut Vec<String>,
     warnings: &mut Vec<String>,
-) -> bool {
+) {
     let Ok(Some(license_key)) = resolve_license_key(config_path) else {
-        return false;
+        return;
     };
 
     let Ok((claims, _status)) = verify_license_for_superd(&license_key) else {
@@ -563,49 +559,11 @@ fn check_licensed_deployment(
                 "{base} — superd will run in OSS mode without plugins. Set [license].strict = true to refuse startup instead."
             ));
         }
-        return false;
+        return;
     };
 
-    let plugins_dir = resolve_super_root_for_config(config_path).join("plugins");
-    let req_errors = licensed_requirement_errors(
-        &claims.grants,
-        &plugins_dir,
-        config.server.auth_secret.as_deref(),
-    );
-    let ok = req_errors.is_empty();
-    errors.extend(req_errors);
-    ok
-}
-
-/// Structural licensed checks after a key has verified successfully.
-fn licensed_requirement_errors(
-    plugins_in_claims: &[String],
-    plugins_dir: &Path,
-    auth_secret: Option<&str>,
-) -> Vec<String> {
-    let mut errors = Vec::new();
-
-    if !plugins_in_claims.iter().any(|p| p == "security") {
-        errors.push(
-            "Licensed deployment requires 'security' in license claims (included with every subscription).".into(),
-        );
-    }
-
-    let has_security = ["security.so", "security.dylib"]
-        .iter()
-        .any(|name| plugins_dir.join(name).is_file());
-    if !has_security {
-        errors.push(format!(
-            "Licensed deployment requires {}/security.so (or security.dylib)",
-            plugins_dir.display()
-        ));
-    }
-
-    if auth_secret.is_none_or(|s| s.trim().is_empty()) {
-        errors.push("Licensed deployment requires [server].auth_secret in super.toml.".into());
-    }
-
-    errors
+    // A verified key is enough to start; granted plugins load when present.
+    let _ = (&claims.grants, config);
 }
 
 #[cfg(test)]

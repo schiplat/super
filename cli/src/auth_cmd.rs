@@ -65,9 +65,7 @@ async fn expect_json(response: ApiResponse, what: &str) -> anyhow::Result<Value>
     let status = response.status();
     let body = response.text().await?;
     if status == reqwest::StatusCode::NOT_FOUND {
-        bail!(
-            "{what}: SSO is unavailable (the security plugin owns auth, or this build has no SSO)"
-        );
+        bail!("{what}: SSO is unavailable on this server");
     }
     if !status.is_success() {
         bail!("{what}: {}", describe(status, &body));
@@ -82,9 +80,7 @@ async fn expect_ok(response: ApiResponse, what: &str) -> anyhow::Result<()> {
     }
     let body = response.text().await.unwrap_or_default();
     if status == reqwest::StatusCode::NOT_FOUND {
-        bail!(
-            "{what}: SSO is unavailable (the security plugin owns auth, or this build has no SSO)"
-        );
+        bail!("{what}: SSO is unavailable on this server");
     }
     bail!("{what}: {}", describe(status, &body))
 }

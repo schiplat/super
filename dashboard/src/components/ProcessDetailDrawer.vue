@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch, onUnmounted, nextTick, computed, type Component } from 'vue';
+import { ref, watch, onUnmounted, nextTick, computed } from 'vue';
 import { useRouter } from 'vue-router';
 import {
   X, Terminal as TerminalIcon, FileText, Cpu,
@@ -16,19 +16,12 @@ import EventTimeline from '@/components/EventTimeline.vue';
 import LogTerminal from '@/components/LogTerminal.vue';
 import StatusBadge from '@/components/StatusBadge.vue';
 import ActionButtons from '@/components/ActionButtons.vue';
-import Slot from '@/slots/Slot.vue';
 import UiBadge from '@/components/ui/UiBadge.vue';
 import UiButton from '@/components/ui/UiButton.vue';
 import type { ProgramDetail, ProgramLogsResponse, ProcessStatus } from '@/types';
 import { useClipboard } from '@vueuse/core';
 import { format } from 'date-fns';
 import { alertDialog } from '@/lib/app-dialog';
-
-interface PluginDetailTab {
-  id: string;
-  label: string;
-  component: Component;
-}
 
 const props = defineProps<{
   modelValue: boolean;
@@ -64,7 +57,6 @@ async function copyProgramId() {
 const router = useRouter();
 
 const activeTab = ref<string>('runtime');
-const pluginTabs = ref<PluginDetailTab[]>([]);
 const logMode = ref<'live' | 'history'>('live');
 const historyLines = ref(200);
 const historySource = ref<'all' | 'stdout' | 'stderr'>('all');
@@ -82,24 +74,6 @@ const detailData = ref<ProgramDetail | null>(null);
 function formatTime(timestamp: number) { return timestamp ? format(new Date(timestamp * 1000), 'yyyy-MM-dd HH:mm') : '—'; }
 
 const summaryData = computed(() => store.programs.find(p => p.id === props.processId));
-
-/**
- * Slot tab API for extensions on `process.detail.tabs`. A plugin calls
- * context.registerTab({ id, label, component }) from an extension mounted
- * in the strip Slot; the drawer renders the button + panel.
- */
-function registerTab(tab: PluginDetailTab) {
-  const existing = pluginTabs.value.findIndex((t) => t.id === tab.id);
-  if (existing >= 0) {
-    pluginTabs.value[existing] = tab;
-  } else {
-    pluginTabs.value = [...pluginTabs.value, tab];
-  }
-  return () => {
-    pluginTabs.value = pluginTabs.value.filter((t) => t.id !== tab.id);
-    if (activeTab.value === tab.id) activeTab.value = 'logs';
-  };
-}
 
 const currentError = computed(() =>
   (detailData.value as any)?.last_error || (detailData.value as any)?.health_error || (summaryData.value as any)?.last_error || (summaryData.value as any)?.health_error || null
@@ -505,16 +479,6 @@ function formatUptime(sec?: number): string {
         <div class="inline-flex items-center gap-1 bg-muted p-1 rounded-xl border border-border/40">
           <button type="button" class="px-4 py-1.5 rounded-lg text-xs font-medium transition-all" :class="activeTab === 'runtime' ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'" @click="activeTab = 'runtime'"><TerminalIcon class="w-3.5 h-3.5 inline mr-1 -mt-px" />Runtime</button>
           <button type="button" class="px-4 py-1.5 rounded-lg text-xs font-medium transition-all" :class="activeTab === 'config' ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'" @click="activeTab = 'config'"><FileText class="w-3.5 h-3.5 inline mr-1 -mt-px" />Configuration</button>
-          <button
-            v-for="tab in pluginTabs"
-            :key="tab.id"
-            type="button"
-            class="px-4 py-1.5 rounded-lg text-xs font-medium transition-all"
-            :class="activeTab === tab.id ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'"
-            @click="activeTab = tab.id"
-          >{{ tab.label }}</button>
-          <!-- STABLE: process.detail.tabs — plugins call registerTab; need process + activeTab. Do not change without tests/slots.spec.ts / ui-bridge review. -->
-          <Slot name="process.detail.tabs" :context="{ process: summaryData, registerTab, activeTab }" />
         </div>
       </div>
 
@@ -841,15 +805,6 @@ function formatUptime(sec?: number): string {
           </div>
         </div>
 
-        <!-- Plugin panes -->
-        <div
-          v-for="tab in pluginTabs"
-          :key="tab.id"
-          v-show="activeTab === tab.id"
-          class="absolute inset-0 overflow-y-auto p-5 md:p-7"
-        >
-          <component :is="tab.component" :process="summaryData" />
-        </div>
       </div>
 
       <!-- Pinned action bar -->

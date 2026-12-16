@@ -37,44 +37,44 @@ If an application goes into a loop printing 100MB lines, it would otherwise cras
 
 **Q: What do I do if I lose my Admin Access Token?**
 
-**A:** Access tokens are shown **only once** when created — the plaintext `sk-...` secret is returned by `super token create` / the API and then discarded; only its SHA-256 hash is persisted in `$SUPER_ROOT/data/tokens.json`, so a lost secret **cannot be recovered from storage**. How to regain access depends on the situation:
+**A:** API tokens are shown **only once** when created — the plaintext `su_...` secret is returned by `super token create` / the API and then discarded; only its SHA-256 hash is persisted in `$SUPER_ROOT/data/auth.db`, so a lost secret **cannot be recovered from storage**. How to regain access depends on the situation:
 
 | Situation | How to regain access |
 | :--- | :--- |
 | `auth_secret` still enabled | Just sign in with `auth_secret` (`super login <auth_secret>` or the Dashboard) — it coexists with tokens. Then revoke the lost token (`super token revoke <id>`) and create a replacement. |
 | `auth_secret` disabled, another Admin token exists | Sign in with the remaining Admin token, revoke the lost one, create a new Admin token. |
-| `auth_secret` disabled, **all** Admin tokens were **deleted** | **Automatic self-heal.** `superd` re-enables `auth_secret` as soon as no Admin token records remain — `ensure_auth_secret_policy` runs on every login/status call, before the disabled check. Sign in with `auth_secret` and create a new token. |
-| `auth_secret` disabled, Admin tokens still stored but secrets forgotten | **Filesystem rescue** (needs write access to `$SUPER_ROOT/data/`, i.e. the user running `superd`): stop `superd`, then either set `auth_secret_disabled` to `false` in `data/auth_settings.json` (or delete that file — the default is `false`), or delete `data/tokens.json` to clear all token records, then start `superd` and sign in with `auth_secret`. |
+| `auth_secret` disabled, **all** Admin tokens were **deleted** | **Automatic self-heal.** `superd` re-enables `auth_secret` as soon as no Admin token records remain. Sign in with `auth_secret` and create a new token. |
+| `auth_secret` disabled, Admin tokens still stored but secrets forgotten | **Filesystem rescue** (needs write access to `$SUPER_ROOT/data/`, i.e. the user running `superd`): stop `superd`, then either clear the token rows — `sqlite3 "$SUPER_ROOT/data/auth.db" "DELETE FROM api_tokens"` — or re-enable the secret with `sqlite3 "$SUPER_ROOT/data/auth.db" "UPDATE auth_settings SET auth_secret_disabled = 0"`, then start `superd` and sign in with `auth_secret`. |
 
 See [Authentication — Optional: disable `auth_secret`](/docs/02-essentials/authentication#optional-disable-auth_secret) for the disable/recovery model.
 
-## Corrupt `tokens.json`
+## Corrupt or unreadable `auth.db`
 
-**Q: `superd` refuses to start — “Failed to parse Access Token store …/data/tokens.json”. What now?**
+**Q: `superd` logs “SSO store is unreadable” or refuses to start because `data/auth.db` is broken. What now?**
 
-**A:** With the `security` plugin loaded, Access Token records live in `$SUPER_ROOT/data/tokens.json` (SHA-256 hashes only). If that file exists but is **not valid JSON** (disk full mid-write, manual edit, restore of a truncated copy, …), **startup fails closed**. Super does **not** silently replace it with `[]` — that would wipe every token and can re-enable bootstrap `auth_secret` via the “no Admin tokens left” self-heal.
+**A:** `$SUPER_ROOT/data/auth.db` holds the SSO configuration and client secret, sessions, named API tokens (`su_…`, SHA-256 hashes only), `auth_secret_disabled`, and auth audit events. It is opened on every start.
+
+- If `auth.db` exists but cannot be opened and `[server].auth_secret` is set, `superd` logs an error and **falls back to `auth_secret` (break-glass)** — tokens and SSO are unavailable until the store is fixed.
+- If it cannot be opened and **no `auth_secret`** is configured, `superd` **refuses to start** (fail-closed) rather than serving an API nobody can authenticate to.
 
 ### Prefer: restore a good copy
 
 1. Stop `superd`.
-2. Restore `$SUPER_ROOT/data/tokens.json` from your backup (same host snapshot, config management, etc.).
-3. Ensure permissions are owner-only: `chmod 600 "$SUPER_ROOT/data/tokens.json"`.
+2. Restore `$SUPER_ROOT/data/auth.db` from your backup (same host snapshot, config management, etc.).
+3. Ensure permissions are owner-only: `chmod 600 "$SUPER_ROOT/data/auth.db"` (and its `-wal` / `-shm` sidecars if present).
 4. Start `superd` again.
 
 ### No backup: reset the store
 
-This **deletes all Access Token records**. Anyone who only had an `sk-…` token must be issued a new one.
+This **deletes all tokens, sessions, and SSO configuration**. Make sure `[server].auth_secret` is set in `conf/super.toml` first, so you can sign in afterwards.
 
 1. Stop `superd`.
 2. Keep the bad file for forensics:
    ```bash
-   mv "$SUPER_ROOT/data/tokens.json" "$SUPER_ROOT/data/tokens.json.corrupt"
+   mv "$SUPER_ROOT/data/auth.db" "$SUPER_ROOT/data/auth.db.corrupt"
+   rm -f "$SUPER_ROOT/data/auth.db-wal" "$SUPER_ROOT/data/auth.db-shm"
    ```
-3. If you previously **disabled** `auth_secret` login, re-enable it before starting (otherwise you may have no Bearer left after the empty store):
-   - Edit `$SUPER_ROOT/data/auth_settings.json` and set `"auth_secret_disabled": false`, **or**
-   - Delete `auth_settings.json` (default is enabled).
-4. Confirm `[server].auth_secret` is still set in `conf/super.toml`.
-5. Start `superd`. It creates a new empty `tokens.json`.
-6. Sign in with `auth_secret` (`super login …` or the Dashboard), then recreate Admin / Operator / Viewer tokens.
+3. Start `superd` — it creates a fresh empty `auth.db`.
+4. Sign in with `auth_secret` (`super login …` or the Dashboard), recreate Admin / Operator / Viewer tokens, and re-enable SSO from **Settings → SSO** if you used it.
 
 Related: [Lost Admin Token](#lost-admin-token) · [Authentication](/docs/02-essentials/authentication/).

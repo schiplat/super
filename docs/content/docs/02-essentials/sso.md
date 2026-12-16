@@ -1,23 +1,23 @@
 ---
 title: "SSO (OIDC)"
 weight: 4
-description: "Sign in to the OSS dashboard with your own identity provider — OIDC Authorization Code + PKCE, local sessions, role mapping."
+description: "Sign in to the dashboard and CLI with an OpenID Connect (OIDC) provider — Authorization Code + PKCE, local sessions, role mapping. Signet is the recommended provider."
 aliases:
   - /docs/02-essentials/sso/
 ---
 
 **On this page:** [How it works](#how-it-works) → [Setup](#setup) → [Role mapping](#role-mapping) → [CLI sign-in](#cli-sign-in) → [Sign-out](#sign-out) → [Break-glass](#break-glass) → [FAQ](#faq).
 
-OSS superd supports standard **OpenID Connect (OIDC)** sign-in for the dashboard and CLI: point it at your own identity provider (Keycloak, Authentik, Okta, Entra ID, …), map people to the existing `viewer` / `operator` / `admin` roles, and stop sharing the static `auth_secret`.
+`superd` supports **OpenID Connect (OIDC)** sign-in for the dashboard and CLI: point it at any standards-compliant OIDC provider (Authorization Code + PKCE, confidential client), map people to the existing `viewer` / `operator` / `admin` roles, and stop sharing the static `auth_secret`. **[Signet](https://github.com/schiplat/signet)**, our identity management platform, is the recommended provider.
 
-> **Recommended provider: Signet.** superd's OIDC integration is verified and adapted end-to-end against Signet — discovery, PKCE S256, RP-initiated logout, and back-channel logout are all exercised in our test matrix, so the setup below is known-good with it. Any other provider that speaks standard OIDC discovery works too (Keycloak, Authentik, Okta, Entra ID, …); those are supported but not part of the regular test matrix.
+> **Recommended provider: Signet.** superd's OIDC integration is verified and adapted end-to-end against Signet — discovery, PKCE S256, RP-initiated logout, and back-channel logout are all exercised in our test matrix, so the setup below is known-good with it. Other standards-compliant OIDC providers work through the same discovery flow, but they are not part of the regular test matrix; use **Test connection** to confirm discovery and JWKS before enabling.
 
 ## How it works
 
 Exactly one gate guards the API at any time, with a fixed precedence:
 
 ```
-security plugin (licensed)  >  SSO (OIDC)  >  auth_secret  >  none (loopback only)
+SSO (OIDC)  >  auth_secret  >  none (loopback only)
 ```
 
 - Enabling SSO switches the gate **off** the static `auth_secret` — the secret stays in `conf/super.toml` but is dormant (it is the break-glass fallback, see below).
@@ -25,7 +25,7 @@ security plugin (licensed)  >  SSO (OIDC)  >  auth_secret  >  none (loopback onl
 - Sessions live in a local, owner-only SQLite store (`data/auth.db`). The browser holds an HttpOnly exchange cookie for one call, then keeps the session token like any other credential.
 - Roles are **re-evaluated on every request** from your ordered rules — removing someone at the IdP takes effect immediately, and rule changes apply without re-issuing sessions.
 
-SSO is unavailable when the licensed `security` plugin is loaded (that plugin owns users and tokens); the dashboard hides the settings entry in that case.
+SSO is part of the core auth gate in every edition — a licensed install uses the same SSO settings, sessions, and tokens as OSS.
 
 ## Setup
 
@@ -70,7 +70,7 @@ super --server http://… auth sso status
 
 Rules are re-evaluated on every request; **default deny** (an unmapped account cannot sign in). A rule whose claim is absent does not match — an email rule never grants an unverified address.
 
-Denied sign-ins are not silent: the settings page lists the identities the rules rejected over the last 7 days (identity, attempt count, the reason of the last attempt — *no rule matched* vs. *email not verified*), so a missing or too-strict rule is a one-glance fix. There is no per-person approval in OSS — access is granted by adding or repairing a rule.
+Denied sign-ins are not silent: the settings page lists the identities the rules rejected over the last 7 days (identity, attempt count, the reason of the last attempt — *no rule matched* vs. *email not verified*), so a missing or too-strict rule is a one-glance fix. There is no per-person approval — access is granted by adding or repairing a rule.
 
 ## CLI sign-in
 
@@ -110,9 +110,7 @@ Keep `auth_secret` set while SSO is enabled (it is dormant, but it is the recove
 
 ## FAQ
 
-**Does the IdP need a specific protocol?** Any provider that speaks standard OIDC discovery with `authorization_code` + PKCE S256 works. No proprietary APIs.
-
-**Which provider do you recommend?** Signet — it is the provider superd's SSO integration is verified and adapted against, so configuration and sign-out behavior are exercised end-to-end in our test matrix. Any standards-compliant OIDC provider works; non-Signet providers are supported but not part of that matrix.
+**Which provider should I use?** Signet — it is the provider superd's SSO integration is verified and adapted against, so configuration and sign-out behavior are exercised end-to-end in our test matrix. Other standards-compliant OIDC providers work through the same discovery flow but are not part of that test matrix.
 
 **Are users stored locally?** No accounts are created. Sessions reference IdP identities; roles come from your rules.
 

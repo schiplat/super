@@ -70,15 +70,14 @@ async function probeLicense(): Promise<LicenseSnapshot | null> {
 
 /**
  * Runtime feature flags for the Dashboard shell.
- * Licensed UI entries must stay hidden when the matching plugin is not loaded.
+ * Licensed entries stay hidden when the matching plugin is not loaded.
  *
- * `auth` = login gate (OSS core secret or security plugin).
- * `security` = multi-user token CRUD (security plugin only).
+ * `auth` = login gate (auth_secret or SSO).
+ * `notify` / `isolation` = the corresponding licensed plugin is loaded.
  */
 export const useCapabilitiesStore = defineStore('capabilities', () => {
   const ready = ref(false);
   const auth = ref(false);
-  const security = ref(false);
   /** True when the instance serves a user-uploaded sidebar logo. */
   const customLogo = ref(false);
   const notify = ref(false);
@@ -99,28 +98,20 @@ export const useCapabilitiesStore = defineStore('capabilities', () => {
 
     const authProbe = await probeAuthStatus();
 
-    // Auth gate vs token management (see AuthStatusResponse.token_management).
+    // Auth gate: `/auth/status` 404 means no gate (loopback dev); `none`
+    // means the API is open, even though the endpoint answers. Older builds
+    // omit `mode`.
     if (authProbe.status === 0) {
       auth.value = cfg.auth_required === true;
-      security.value = false;
     } else if (authProbe.status === 404) {
       auth.value = false;
-      security.value = false;
     } else if (authProbe.status === 401) {
-      // Older security plugin builds: status not whitelisted, session missing.
+      // Older builds: status not whitelisted, session missing.
       auth.value = true;
-      security.value = true;
     } else if (authProbe.status === 200) {
-      // Gate `none` means the API is open (loopback dev): there is no login
-      // wall, even though the status endpoint answers. Older builds omit
-      // `mode`, which keeps the previous behaviour.
       auth.value = authProbe.body?.mode !== 'none';
-      // `token_management` is true for OSS core token CRUD too — the security
-      // plugin is identified by its gate mode, never by token CRUD.
-      security.value = authProbe.body?.mode === 'plugin';
     } else {
       auth.value = cfg.auth_required === true;
-      security.value = false;
     }
 
     // Branding: the logo endpoint answers 200 only when a custom logo is
@@ -132,7 +123,6 @@ export const useCapabilitiesStore = defineStore('capabilities', () => {
     // throttle (lockout after ~20 attempts). Pro capabilities appear after
     // login via refresh().
     if (auth.value && !localStorage.getItem('super_token')) {
-      security.value = false;
       notify.value = false;
       isolation.value = false;
       license.value = null;
@@ -158,10 +148,6 @@ export const useCapabilitiesStore = defineStore('capabilities', () => {
       // granted: a grant without its plugin would render half-broken UI
       // (e.g. isolation granted but shipped only on Linux).
       const versions = lic.plugin_versions || {};
-      if (versions.security) {
-        auth.value = true;
-        security.value = true;
-      }
       if (versions.notify) notify.value = true;
       isolation.value = !!versions.isolation;
     } else {
@@ -192,7 +178,6 @@ export const useCapabilitiesStore = defineStore('capabilities', () => {
   return {
     ready,
     auth,
-    security,
     customLogo,
     notify,
     isolation,

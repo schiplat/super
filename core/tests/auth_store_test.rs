@@ -545,3 +545,67 @@ async fn denied_identities_aggregate_by_sub_or_email() {
     // Limit caps the result set.
     assert_eq!(store.list_denied(now() - 3600, 1).await.unwrap().len(), 1);
 }
+
+/// Token renew rotates the hash in place: the old secret stops resolving, the
+/// new one resolves, and the token keeps its identity and expiry.
+#[tokio::test]
+async fn renew_api_token_rotates_the_secret_in_place() {
+    let (_dir, store) = open().await;
+    store
+        .insert_api_token(api_token("t1", &[5; 32], "operator"))
+        .await
+        .unwrap();
+
+    let renewed = store
+        .renew_api_token("t1", &[6; 32], "su_newtoke…", now())
+        .await
+        .unwrap()
+        .expect("live token renews");
+    assert_eq!(renewed.id, "t1");
+    assert_eq!(renewed.role, "operator");
+    assert_eq!(renewed.token_prefix, "su_newtoke…");
+    assert_eq!(renewed.last_used_at, None);
+
+    assert!(
+        store
+            .find_api_token_by_hash(&[5; 32])
+            .await
+            .unwrap()
+            .is_none(),
+        "old secret is dead"
+    );
+    let found = store
+        .find_api_token_by_hash(&[6; 32])
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(found.id, "t1");
+
+    // Unknown / revoked ids do not renew.
+    assert!(
+        store
+            .renew_api_token("nope", &[7; 32], "su_x…", now())
+            .await
+            .unwrap()
+            .is_none()
+    );
+    store.revoke_api_token("t1").await.unwrap();
+    assert!(
+        store
+            .renew_api_token("t1", &[8; 32], "su_y…", now())
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+/// `auth_secret_disabled` persists in auth.db (absent row = enabled).
+#[tokio::test]
+async fn auth_secret_disabled_round_trips() {
+    let (_dir, store) = open().await;
+    assert!(!store.auth_secret_disabled().await.unwrap());
+    store.set_auth_secret_disabled(true).await.unwrap();
+    assert!(store.auth_secret_disabled().await.unwrap());
+    store.set_auth_secret_disabled(false).await.unwrap();
+    assert!(!store.auth_secret_disabled().await.unwrap());
+}

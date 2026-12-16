@@ -53,63 +53,20 @@ export const useAuthStore = defineStore('auth', () => {
       return;
     }
 
-    // Core auth only (no token CRUD): ask the server who this session is.
-    // `/auth/me` is gateway-agnostic (static secret → root/Admin, SSO → the
-    // session's name and role) and readable by every role, unlike the admin
-    // token list.
-    if (!caps.security) {
-      try {
-        const res = await apiClient.get<{ token_id: string; name: string; role: string }>(
-          '/api/v1/auth/me',
-        );
-        const role = res.data.role;
-        user.value = {
-          id: res.data.token_id,
-          name: res.data.name,
-          role: (role.charAt(0).toUpperCase() + role.slice(1)) as UserRole,
-          avatar: (res.data.name || 'U').charAt(0).toUpperCase(),
-        };
-      } catch {
-        await logout();
-      }
-      return;
-    }
-
+    // Ask the server who this session is. `/auth/me` is gateway-agnostic
+    // (static secret → root/Admin, SSO → the session's name and role) and
+    // readable by every role, unlike the admin token list.
     try {
-      // 1. Fetch tokens visible to this Bearer (Admin: all; others: self)
-      const res = await apiClient.get<any[]>('/api/v1/auth/tokens');
-      const tokens = res.data || [];
-
-      // 2. Match local Access Token prefix (sk-… → first 6 chars)
-      const localPrefix = token.substring(0, 6);
-      const match = tokens.find((t) => t.token_prefix === localPrefix);
-
-      if (match) {
-        const displayRole =
-          match.role.charAt(0).toUpperCase() + match.role.slice(1).toLowerCase();
-
-        user.value = {
-          id: match.id,
-          name: match.name,
-          role: displayRole as UserRole,
-          avatar: match.name.charAt(0).toUpperCase(),
-        };
-        return;
-      }
-
-      // Bootstrap auth_secret is not in the token store (no sk- prefix).
-      if (!token.startsWith('sk-')) {
-        user.value = {
-          id: 'root',
-          name: 'Administrator',
-          role: 'Admin',
-          avatar: 'A',
-        };
-        return;
-      }
-
-      // sk-… that did not resolve — drop the session; do not render as Admin/Viewer.
-      await logout();
+      const res = await apiClient.get<{ token_id: string; name: string; role: string }>(
+        '/api/v1/auth/me',
+      );
+      const role = res.data.role;
+      user.value = {
+        id: res.data.token_id,
+        name: res.data.name,
+        role: (role.charAt(0).toUpperCase() + role.slice(1)) as UserRole,
+        avatar: (res.data.name || 'U').charAt(0).toUpperCase(),
+      };
     } catch {
       await logout();
     }

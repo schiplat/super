@@ -1,23 +1,22 @@
 ---
 title: "Access Control (RBAC)"
 weight: 2
-description: "Fine-grained permissions for teams."
+description: "Viewer / Operator / Admin roles for API tokens and SSO sessions."
 ---
 
-> [!IMPORTANT] Licensed feature — `security` plugin
-> This page covers **RBAC roles on multi-user Access Tokens** from the **`security` plugin** (included with every subscription and **required for licensed startup**). It needs a valid `[license].key`, the plugin library in `$SUPER_ROOT/plugins/`, and `auth_secret`. OSS single-admin [core auth](/docs/02-essentials/authentication/) does **not** include roles — only one Bearer secret.
+Role-based access control is **built into `superd` in every edition** — the same `viewer` / `operator` / `admin` roles apply to named API tokens (`su_…`) and [OIDC SSO](/docs/02-essentials/sso/) sessions. No plugin is needed.
 
-### Role-Based Access Control 💎
-
-When multiple engineers manage a system, you don't want everyone to have `root` access. The `security` plugin implements RBAC to separate concerns.
+When multiple engineers manage a system, you don't want everyone to have `root` access. Each credential carries a role, and every request is checked against it.
 
 ## Available Roles
 
 | Role | Permissions | Ideal For |
 | :--- | :--- | :--- |
-| **Viewer** | **Read-Only**. Process status, logs, metrics; stack/notify configs with secrets redacted. Can renew own Access Token. | Developers debugging issues, Dashboard displays. |
-| **Operator** | **Operational Actions**. Create programs; manage notification channels; Start, Stop, Restart, and Signal processes. Cannot edit/delete programs, apply stack, or revoke tokens. Stack reads are redacted. Can renew own token. | SREs, On-call engineers, Automated Watchdogs. |
+| **Viewer** | **Read-Only**. Process status, logs, metrics; stack/notify configs with secrets redacted. Can list and renew own token. | Developers debugging issues, Dashboard displays. |
+| **Operator** | **Operational Actions**. Create programs; manage notification channels; Start, Stop, Restart, and Signal processes. Cannot edit/delete programs, apply stack, or revoke tokens. Stack reads are redacted. Can list and renew own token. | SREs, On-call engineers, Automated Watchdogs. |
 | **Admin** | **Full Access**. Program CRUD, plaintext configs, all tokens, disable `auth_secret`, system reload/shutdown. | System Administrators, CI/CD Deployment pipelines. |
+
+Roles for SSO sessions come from your ordered role rules and are re-evaluated on every request; token roles are fixed at creation (and preserved by renew).
 
 ## Usage Example
 
@@ -25,7 +24,7 @@ When multiple engineers manage a system, you don't want everyone to have `root` 
 
 You want a developer to be able to view logs and restart their service, but not delete the database service or change the root configuration.
 
-**1. Create an Operator Token** (Admin `sk-…` token, or `auth_secret` during an active root bootstrap session):
+**1. Create an Operator Token** (Admin `su_…` token, or `auth_secret` during an active root bootstrap session):
 
 ```bash
 curl -X POST http://127.0.0.1:9002/api/v1/auth/tokens \
@@ -34,16 +33,16 @@ curl -X POST http://127.0.0.1:9002/api/v1/auth/tokens \
   -d '{"name":"dev-team","role":"operator"}'
 ```
 
-After the first Admin Access Token exists, an Admin may optionally **disable** `auth_secret` — see [Authentication](/docs/02-essentials/authentication#optional-disable-auth_secret).
+After the first Admin token exists, an Admin may optionally **disable** `auth_secret` — see [Authentication](/docs/02-essentials/authentication#optional-disable-auth_secret).
 
 **2. Developer usage:**
 
 ```bash
 # Restart allowed
-curl -X POST -H "Authorization: Bearer sk-..." \
+curl -X POST -H "Authorization: Bearer su_..." \
   http://127.0.0.1:9002/api/v1/programs/<id>/restart
 
 # Delete denied (403 Forbidden)
-curl -X DELETE -H "Authorization: Bearer sk-..." \
+curl -X DELETE -H "Authorization: Bearer su_..." \
   http://127.0.0.1:9002/api/v1/programs/<database-id>
 ```

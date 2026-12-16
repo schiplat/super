@@ -1,10 +1,11 @@
-//! Built-in (OSS) HTTP authentication.
+//! Built-in HTTP authentication.
 //!
-//! Exactly one gate guards the API at a time. The licensed `security` plugin
-//! owns auth when loaded; otherwise SSO (OIDC) when configured;
+//! Exactly one gate guards the API at a time: SSO (OIDC) when configured,
 //! otherwise the static `auth_secret` from `conf/super.toml`. With no gate the
 //! API is open, which is why superd refuses non-loopback binds in that state.
+//! This is the only auth implementation — licensed mode uses it too.
 
+pub mod audit;
 mod middleware;
 pub mod policy;
 mod routes;
@@ -37,8 +38,6 @@ pub enum AuthGate {
     None,
     /// Static Bearer secret from `[server].auth_secret`.
     CoreSecret,
-    /// The `security` plugin's HTTP auth middleware.
-    Plugin,
     /// SSO sessions persisted in `data/auth.db`.
     Sso,
 }
@@ -46,20 +45,13 @@ pub enum AuthGate {
 impl AuthGate {
     /// Pick the one active gate.
     ///
-    /// The order is a security decision, not a preference: a loaded security
-    /// plugin always wins (it also owns tokens and RBAC), and an enabled SSO
+    /// The order is a security decision, not a preference: an enabled SSO
     /// configuration beats the static secret so that enabling SSO in the UI
     /// actually switches the gate off the long-lived shared secret. A stale
     /// `auth_secret` left in `conf/super.toml` stays dormant — and is the
     /// fallback if the SSO store fails to load at startup.
-    pub fn resolve(
-        config_secret: Option<&str>,
-        plugin_auth_active: bool,
-        sso_enabled: bool,
-    ) -> Self {
-        if plugin_auth_active {
-            Self::Plugin
-        } else if sso_enabled {
+    pub fn resolve(config_secret: Option<&str>, sso_enabled: bool) -> Self {
+        if sso_enabled {
             Self::Sso
         } else if non_empty_auth_secret(config_secret).is_some() {
             Self::CoreSecret
@@ -77,7 +69,6 @@ impl AuthGate {
         match self {
             Self::None => common::AuthMode::None,
             Self::CoreSecret => common::AuthMode::Secret,
-            Self::Plugin => common::AuthMode::Plugin,
             Self::Sso => common::AuthMode::Sso,
         }
     }

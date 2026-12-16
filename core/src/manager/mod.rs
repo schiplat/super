@@ -3101,9 +3101,8 @@ impl Manager {
         }
 
         // Bind/auth settings are read once at daemon startup (listeners and
-        // auth middleware are built then, and the security plugin reads the
-        // config file itself). A reload cannot apply them — warn loudly
-        // instead of succeeding silently.
+        // the auth gate are built then). A reload cannot apply them — warn
+        // loudly instead of succeeding silently.
         let old = &self.config.server;
         let new = &new_config.server;
         let startup_changed = [

@@ -2,11 +2,11 @@
 # Project Super — subscription / licensed deployment example (NOT baked into image)
 # =============================================================================
 # Copy to super.toml when mounting a custom conf/ volume alongside:
-#   - plugins/security.so (+ ui, notify, … per your license)
+#   - plugins/notify.so / isolation.so (per your license grants)
 #   - a valid [license].key from your vendor
 #
-# Unlike the OSS Docker default (core auth on 0.0.0.0), API auth here is
-# provided by the bundled security plugin + auth_secret.
+# API auth is the same built-in core gate as OSS (auth_secret, named su_…
+# tokens, OIDC SSO) — a license never changes how you authenticate.
 # =============================================================================
 
 
@@ -20,7 +20,7 @@ key = "PASTE-BASE64-LICENSE-KEY"
 # (data/auth_secret.generated, printed to the log). Set a real secret here
 # for a stable bootstrap credential.
 auth_secret = "CHANGE-ME-strong-random-secret"
-# 0.0.0.0 is OK when security plugin is loaded (Bearer auth on API).
+# 0.0.0.0 is OK when auth is configured (auth_secret set or SSO enabled).
 host = "0.0.0.0"
 port = 9002
 # Keep false under systemd/Docker. Bare metal without init: daemon = true or superd --daemon

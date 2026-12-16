@@ -105,7 +105,7 @@ fn audit_instance_only_reports_paths_that_exist() {
     // Forward-looking SSO paths: only the ones present are reported.
     write_mode(root, "data/auth.db", 0o644);
     // A plugin dropped into the deploy dir world-writable.
-    write_mode(root, "plugins/security.dylib", 0o777);
+    write_mode(root, "plugins/notify.dylib", 0o777);
     // Unix socket any local user can talk to.
     write_mode(root, "run/superd.sock", 0o777);
 
@@ -133,7 +133,7 @@ fn audit_instance_only_reports_paths_that_exist() {
         Some(PermissionSeverity::Warning)
     );
     assert_eq!(
-        find("security.dylib").map(|f| f.0),
+        find("notify.dylib").map(|f| f.0),
         Some(PermissionSeverity::Error)
     );
     assert_eq!(

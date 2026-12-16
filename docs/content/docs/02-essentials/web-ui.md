@@ -1,43 +1,43 @@
 ---
 title: "Dashboard"
 weight: 5
-description: "Browser Dashboard embedded in OSS superd; subscription ui plugin adds Pro-only surfaces."
+description: "Browser Dashboard embedded in superd — the same shell for every edition."
 imageZoom: true
 aliases:
   - /docs/05-advanced-management/web-ui/
   - /docs/05-advanced-management/web-ui
 ---
 
-The Dashboard is the browser UI for `superd`. **OSS builds embed the shell** (process overview, detail drawer, stack editor, license page, login). Subscription installs can load the optional **`ui` plugin**, which registers **Pro-only** pages and actions — those stay hidden until the matching plugins are licensed.
+The Dashboard is the browser UI for `superd`. **It is embedded in the `superd` binary** (one shell for OSS and licensed installs) — overview, programs, stack editor, events, settings, license, login, and the program **Hot Reload** action. Plugin-specific surfaces such as the **Notifications** page appear in the same shell only when the matching plugin is loaded.
 
-## OSS vs subscription
+## Editions
 
 | Edition | Dashboard at `/` |
 | :--- | :--- |
-| **OSS** (no plugins) | **Embedded shell** — overview, logs, stack, program create/edit, license CTA, optional [core auth](/docs/02-essentials/authentication/#oss-admin-secret) login. |
-| **Licensed** + **`ui` plugin** | Same shell, plus Pro extensions when peer plugins load (see [Pro UI extensions](#pro-ui-extensions) below). |
+| **OSS** (no plugins) | **Embedded shell** — overview, logs, stack, program create/edit, license page, [core auth](/docs/02-essentials/authentication/) login. |
+| **Licensed** (valid key + plugins) | Same shell; when `notify` is loaded, the **Notifications** settings pages (`/settings/notify/*`) become available. |
 
 > [!TIP]
-> You do **not** need the `ui` plugin to open a basic Dashboard on OSS.
+> The Dashboard ships with `superd` in every edition — there is no separate UI plugin to install.
 
 ## Accessing the Dashboard
 
 **http://localhost:9002** (default; see `port` in config)
 
-- **OSS / loopback:** open by default. Set `auth_secret` in `conf/super.toml` to require the admin Bearer — see [Authentication](/docs/02-essentials/authentication).
-- **Licensed:** the **`security`** plugin is required at startup. Prefer generated Access Tokens (`sk-…`) for day-to-day login; config `auth_secret` remains usable until an Admin disables it.
+- **Loopback (default):** open until you set `auth_secret` or enable SSO. Set `auth_secret` in `conf/super.toml` to require the admin Bearer — see [Authentication](/docs/02-essentials/authentication).
+- **With auth on:** sign in with `auth_secret`, a named API token (`su_…`), or SSO. Prefer generated `su_…` tokens for day-to-day login; config `auth_secret` remains usable until an Admin disables it.
 
-## Dashboard tour (OSS shell)
+## Dashboard tour
 
-The shell uses a left sidebar with two groups: **Overview · Programs · Stacks · Events** and **Settings** (SSO · API Tokens · Branding on OSS admin sessions). The top bar carries connection state, theme, and the account menu.
+The shell uses a left sidebar with two groups: **Overview · Programs · Stacks · Events** and **Settings** (SSO · API Tokens · Branding; **Notifications** appears when the `notify` plugin is loaded). The top bar carries connection state, theme, and the account menu (license status lives there).
 
-**Custom logo (OSS):** Settings → Branding replaces the bundled sidebar logo for every operator of the instance — SVG (best) or transparent PNG, shown 32 px tall (supply ≥128 px height), ≤1 MiB. `GET /api/v1/branding/logo` serves it publicly; `PUT`/`DELETE` are Admin.
+**Custom logo:** Settings → Branding replaces the bundled sidebar logo for every operator of the instance — SVG (best) or transparent PNG, shown 32 px tall (supply ≥128 px height), ≤1 MiB. `GET /api/v1/branding/logo` serves it publicly; `PUT`/`DELETE` are Admin.
 
 - **Overview** — status counters, a *Needs attention* list (failing / flapping / unhealthy programs), recent events, and host CPU/memory trends.
-- **Programs** — the process table (search, group and status filters, pagination) and the per-program detail page at `/programs/<id>`: status hero with live tiles (CPU / memory / uptime / pid), a Logs section (live stream or file history with stdout/stderr and tail controls), an Events timeline scoped to the program, and the full read-only Configuration reference. Lifecycle buttons (Start / Restart / Stop) are pinned to the bottom bar.
+- **Programs** — the process table (search, group and status filters, pagination) and the per-program detail page at `/programs/<id>`: status hero with live tiles (CPU / memory / uptime / pid), a Logs section (live stream or file history with stdout/stderr and tail controls), an Events timeline scoped to the program, and the full read-only Configuration reference. Lifecycle buttons (Start / Restart / Stop) are pinned to the bottom bar; the overflow menu adds **Hot Reload** (`SIGHUP`) for running programs.
 - **New / Edit Program** — a sectioned form with an anchor rail (Run · Lifecycle · Scheduling · Health · Updates · Hooks · Logs · Depends on · Limits), completion dots, and a sticky footer; create additionally offers a read-only JSON preview of the request.
 - **Stacks** — the JSON stack editor with diff/confirm before apply.
 - **Events** — the global event history across every program (filters, severity chips, pagination).
 - **Settings → SSO** — SSO (OIDC) provider, client secret, ordered role rules, sessions and audit; see [SSO (OIDC)](/docs/02-essentials/sso/). License status lives in the account menu.
-
-Pro extensions keep registering through the same slot system (extra pages, process actions, detail tabs); those stay hidden until the matching plugins are licensed.
+- **Settings → API Tokens** — create (with optional expiry), one-time reveal, renew, revoke, and **Disable auth_secret**; see [Authentication](/docs/02-essentials/authentication/#api-tokens).
+- **Settings → Notifications** (💎, when the `notify` plugin is loaded) — webhook channels, routing rules, and delivery log; see [Event Notifications](/docs/05-advanced-management/event-notifications/).

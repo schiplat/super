@@ -16,42 +16,41 @@ description: "OSS core vs optional licensed plugins."
 | **System Stats API** | ✅ | ✅ |
 | **Event reactions** (`[[event_hooks]]`) | ✅ <br>local scripts **or** webhook POST (`command` or `url`) | ✅ <br>same hooks; optional `notify` alongside |
 | **Cron Scheduled Tasks** | ✅ | ✅ |
-| **Web Dashboard**<br>Process list, logs, stack editor, license page — embedded in OSS `superd` | ✅ | ✅ |
-| **API authentication**<br>OSS: single admin Bearer (`auth_secret`); Licensed: multi-user Access Tokens (`security`) | ✅ | ✅ |
-| **RBAC (User Roles)**<br>`security` plugin (**required** for licensed startup) | ❌ | ✅ |
-| **Audit Logging**<br>`security` plugin (**required** for licensed startup) | ❌ | ✅ |
+| **Web Dashboard**<br>Overview, Programs, Program detail (incl. **Hot Reload**), Stacks, Events, Settings (SSO · API Tokens · Branding) — embedded in `superd` | ✅ | ✅ |
+| **API authentication**<br>Admin `auth_secret` + named API tokens (`su_…`, per-token role, expiry, renew) | ✅ | ✅ |
+| **SSO (OIDC)**<br>Any standards-compliant OIDC provider (Signet, our identity platform, is the recommended and test-matrix provider) | ✅ | ✅ |
+| **RBAC (User Roles)**<br>Viewer / Operator / Admin for SSO sessions and named tokens | ✅ | ✅ |
+| **Authentication audit**<br>SSO sign-in events, denied identities, session list (`data/auth.db`) | ✅ | ✅ |
+| **Operation audit log**<br>Every authenticated API mutation → `logs/audit.log` (written by `superd` core) | ✅ | ✅ |
 | **Linux Cgroups Isolation**<br>`isolation` plugin (**Linux only**) | ❌ | ✅ |
 | **Alerting**<br>`notify` plugin: IM templates, multi-channel routing, [storm suppression](/docs/05-advanced-management/event-notifications#storm-suppression) | ❌ | ✅ |
-| **Dashboard Pro extensions**<br>Tokens UI, Notification Settings, process hot-reload (`ui` plugin; needs peer plugins) | ❌ | ✅ |
 | **License** | MIT | Commercial |
 
-Same **`superd`** and **`super`** binaries for both columns — **Licensed** is OSS plus commercial plugins: drop `plugins/*.so` + `[license].key` in `conf/super.toml` to enable the right-hand column (see [Editions](/docs/07-editions/)).
+Same **`superd`** and **`super`** binaries for both columns — **Licensed** is OSS plus commercial plugins: drop `plugins/*.so` + `[license].key` in `conf/super.toml` to enable the right-hand column (see [Editions](/docs/07-editions/)). Authentication, RBAC, SSO, and the operation audit log are built into the core in **both** editions — a license never changes the auth gate.
 
 To try, renew, or learn about the commercial plugin set, see **[Get Super Pro](/go/pro/)** (free 90-day trial, optional ¥10/mo OSS sponsorship, license version coverage). Existing subscribers can also sign in to the **[Super Pro Portal](https://platform.ddl.sconts.com/portal/login)**.
 
 > [!IMPORTANT]
-> `security` is included with every subscription and is **required for startup** when `[license].key` is valid. RBAC, audit logs, and API token auth come from the `security` plugin. See [Authentication](/docs/02-essentials/authentication#licensed-deployments-require-security).
+> A valid `[license].key` authorizes the commercial plugins under `$SUPER_ROOT/plugins/` — currently **`notify`** and **`isolation`**. Older licenses that also list retired plugin ids (`security`, `ui`) keep working: those grants are treated as no-ops. See [Authentication](/docs/02-essentials/authentication#licensed-deployments).
 
 ## Event hooks vs alerting
 
 **OSS has one reaction mechanism:** `[[event_hooks]]` in `super.toml` — use `command` for local scripts or `url` for a basic webhook POST (raw event JSON). There is no separate “webhook notifications” row or config in OSS; webhook POST **is** an event hook.
 
-**Licensed alerting** is the optional **`notify`** plugin (`conf/notify.toml`) — Slack/钉钉/Teams presets, channel routing, cooldown/batch, and inhibition rules. It listens to the *same* events; you can use **both** hooks and `notify` together.
+**Licensed alerting** is the optional **`notify`** plugin (`conf/notify.toml`) — Slack/钉钉/Teams presets, channel routing, cooldown/batch, and inhibition rules. It listens to the *same* events; you can use **both** hooks and `notify` together. When the plugin loads, the dashboard shell reveals its **Notifications** page.
 
 ## Which setup do I need?
 
 ### OSS
 
 *   Personal projects, homelab, or local development.
-*   Embedded Dashboard and optional [single-secret API auth](/docs/02-essentials/authentication/) (loopback open by default; set `auth_secret` to turn auth on — required for non-loopback binds).
+*   Embedded Dashboard and built-in auth: `auth_secret`, named API tokens (`su_…`, per-token role), viewer/operator/admin roles, and [OIDC SSO](/docs/02-essentials/sso/) (Signet recommended; any standards-compliant OIDC provider works). Loopback open by default; set `auth_secret` or enable SSO to turn auth on — required for non-loopback binds.
+*   Operation audit trail in `logs/audit.log`.
 *   Trusted private network (VPN/VPC) with firewall in front of the API if you must expose the port.
 *   No strict per-process CPU/memory enforcement.
 
 ### Licensed
 
-*   **`security.so` + `auth_secret`** — required for any licensed startup (included with subscription). `auth_secret` bootstraps Access Tokens; Admins may explicitly disable it after creating an Admin token.
 *   **PaaS** or shared hosting with cgroup isolation (`isolation`, **Linux hosts only**).
 *   **Production alerting** (`notify` plugin) — IM/webhook channels and [storm suppression](/docs/05-advanced-management/event-notifications#storm-suppression); complements (does not replace) `[[event_hooks]]`.
-*   **Dashboard Pro extensions** (`ui`) — Tokens, Notification Settings, hot-reload when peer plugins load (shell already in OSS).
-*   Regulated environments needing **audit logs** (`security`).
-*   Exposing API/Dashboard beyond localhost — **`security` is always loaded** when licensed; configure bind and tokens accordingly.
+*   Exposing API/Dashboard beyond localhost — configure bind, `auth_secret` / SSO, and tokens as you would in OSS; a license does not add or remove the auth gate.

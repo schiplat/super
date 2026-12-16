@@ -1,13 +1,15 @@
 ---
 title: "Authentication"
 weight: 3
-description: "OSS admin Bearer via auth_secret, and multi-user Access Tokens with the security plugin."
+description: "Built-in authentication for every superd: admin secret, named API tokens (su_…), OIDC SSO (Signet recommended), and the operation audit log."
 aliases:
   - /docs/05-advanced-management/authentication/
   - /docs/05-advanced-management/authentication
 ---
 
-**On this page:** [OSS admin secret](#oss-admin-secret) (Community / no plugins) → [API tokens (OSS)](#api-tokens-oss) → [Licensed `security`](#licensed-deployments-require-security) (multi-user Access Tokens). Day-to-day RBAC and audit deep-dives live under [Advanced Management](/docs/05-advanced-management/). For signing in with your own identity provider, see [SSO (OIDC)](/docs/02-essentials/sso/).
+**On this page:** [Can OSS use `--token`?](#can-oss-use---token) → [Credentials](#credentials) → [Admin secret](#admin-secret) → [API tokens](#api-tokens) → [Transport security (TLS)](#transport-security-tls) → [Licensed deployments](#licensed-deployments) → [Managing tokens (HTTP API)](#managing-tokens-http-api) → [Roles](#roles). For signing in with an OIDC provider (Signet recommended), see [SSO (OIDC)](/docs/02-essentials/sso/). Role details and the operation audit log live under [Advanced Management](/docs/05-advanced-management/).
+
+Authentication is a **single built-in implementation in `superd`** — the same gate serves OSS and licensed installs. Licensed plugins no longer take over the auth gate: they only add capabilities (`notify`, `isolation`).
 
 ## Can OSS use `--token`?
 
@@ -23,20 +25,22 @@ aliases:
 super --token 'your-auth-secret' list
 ```
 
-`--token` only means “send this string as Bearer”. OSS additionally has **named API tokens** (`su_…`, see [API tokens](#api-tokens-oss)); licensed deployments have `sk-…` Access Tokens from the `security` plugin.
+`--token` only means “send this string as Bearer”. superd additionally has **named API tokens** (`su_…`, see [API tokens](#api-tokens)) and [OIDC SSO](/docs/02-essentials/sso/) sessions.
 
 > **Tip:** a secret passed as a CLI flag is visible in the local process list (`ps`) while the command runs. For interactive shells prefer `super login <secret>` (saved to `~/.super/cli.json`, mode `0600`) or `export SUPER_TOKEN=…`; keep `--token` for scripts that source the value from a protected store.
 
-| Credential | OSS | Subscription (`security` plugin) |
+## Credentials
+
+| Credential | Availability | Notes |
 | :--- | :--- | :--- |
-| `auth_secret` (`[server]` in `conf/super.toml`) | ✅ single shared secret (break-glass) | ✅ bootstrap Admin Bearer |
-| Named API tokens (`su_…`, per-token role) | ✅ | — (`sk-…` tokens below) |
-| Multi-user Access Tokens (`sk-…`) | ❌ | ✅ |
-| [SSO / OIDC](/docs/02-essentials/sso/) (own identity provider) | ✅ | — (the `security` plugin owns users) |
+| `auth_secret` (`[server]` in `conf/super.toml`) | ✅ Every edition | Single shared secret; bootstrap Admin Bearer and break-glass credential |
+| Named API tokens (`su_…`, per-token role) | ✅ Every edition | SHA-256-only storage in `data/auth.db`; expiry, renew, revoke |
+| [SSO / OIDC](/docs/02-essentials/sso/) — **Signet** recommended (any standards-compliant OIDC provider) | ✅ Every edition | Sessions + role rules in `data/auth.db` |
+| `notify` / `isolation` plugins | 💎 Subscription | Add webhook notifications and cgroup limits — they do **not** change how you authenticate |
 
 ---
 
-## OSS admin secret
+## Admin secret
 
 ### Rules
 
@@ -44,14 +48,14 @@ super --token 'your-auth-secret' list
 | :--- | :--- |
 | Default (`host = "127.0.0.1"`, no `auth_secret`) | API **open** (local CLI / scripts) |
 | Non-empty `auth_secret` | **Auth on** — Bearer = that value |
-| Non-loopback TCP **without** `auth_secret` (and without the `security` plugin) | **Refuse to start** |
+| Non-loopback TCP **without any auth gate** (`auth_secret` or OIDC SSO) | **Refuse to start** |
 | Non-loopback TCP with a shipped **placeholder** (`CHANGE-ME-…`) | Placeholder never authenticates — superd generates a random **ephemeral secret**, persists it at `data/auth_secret.generated` (mode 0600, stable across restarts) and prints it to the log |
 | Placeholder on loopback / socket-only | Auth on with the placeholder (local exposure only); startup warning |
 | Unix socket only (`socket_only`) | Open (filesystem ACLs); set `auth_secret` if you want Bearer auth anyway |
 
 Set a real `auth_secret` for a stable credential; the generated ephemeral secret is meant for out-of-the-box starts (Docker, first run) where no secret was provisioned. Delete `data/auth_secret.generated` to force a new one.
 
-There is **no** on-disk `auth.key`. The only OSS secret is `auth_secret` in config. Because the file holds a live credential, keep it owner-readable only:
+There is **no** on-disk `auth.key`. The only static secret is `auth_secret` in config. Because the file holds a live credential, keep it owner-readable only:
 
 ```bash
 chmod 600 conf/super.toml
@@ -83,9 +87,9 @@ curl -H "Authorization: Bearer $SECRET" \
 
 Dashboard: open `/`, paste the same string when prompted.
 
-## API tokens (OSS)
+## API tokens
 
-Named, revocable credentials for the CLI and automation. Each token authenticates **with its own role** — the first time OSS RBAC applies to real credentials — so a viewer token cannot mutate anything. The dashboard login itself still uses the static secret.
+Named, revocable credentials for the CLI and automation. Each token authenticates **with its own role** — so a viewer token cannot mutate anything. The dashboard login itself still uses the static secret (or SSO).
 
 ```bash
 super --token "$SECRET" token create ci --role operator             # plaintext shown once
@@ -97,15 +101,14 @@ super --token "$OP_TOKEN" list                                       # the token
 
 | Fact | Behavior |
 | :--- | :--- |
-| Storage | Only the SHA-256 hash, in the owner-only `data/auth.db` (next to SSO sessions) |
+| Storage | Only the SHA-256 hash, in the owner-only `data/auth.db` (next to SSO sessions and settings) |
 | Roles | `viewer` (read-only) · `operator` (read + manage programs) · `admin` (everything, incl. tokens) |
 | Expiry | Optional custom date (dashboard) or `--expires <days>` (CLI); expired tokens stop authenticating immediately but stay listed with an `expired` badge |
+| Renewal | Dashboard **Renew** or `POST /api/v1/auth/tokens/{id}/renew` — same id/name/role, old secret invalidated immediately; non-admins may renew only their own token |
 | Revocation | Immediate; `last_used` is tracked per token |
 | Gate | Lives under the static-secret gate — dormant once [SSO](/docs/02-essentials/sso/) owns the gate, exactly like the secret itself |
-| REST | `GET/POST /api/v1/auth/tokens`, `DELETE /api/v1/auth/tokens/{id}` (Admin; the list is a bare array; create accepts `expires_at` unix seconds) |
-| Dashboard | Settings → **API Tokens** (create with optional expiry date, one-time reveal, revoke) |
-
-Licensed deployments: the `security` plugin serves the **same paths** with its `sk-…` Access Tokens and richer per-token management (renew, disable `auth_secret`) — see below.
+| REST | `GET/POST /api/v1/auth/tokens`, `DELETE /api/v1/auth/tokens/{id}`, `POST /api/v1/auth/tokens/{id}/renew`, `POST /api/v1/auth/secret/disable` (Admin; the list is a bare array; create accepts `expires_at` unix seconds) |
+| Dashboard | Settings → **API Tokens** (create with optional expiry date, one-time reveal, renew, revoke) |
 
 ## Transport security (TLS)
 
@@ -137,53 +140,48 @@ Notes:
 
 - Failed authentication attempts are throttled per peer IP: `[server].auth_max_failures` (default `20`) failures within `auth_failure_window` seconds (default `60`) lock that IP out for the rest of the window (`0` disables). Behind a proxy all requests share the proxy's IP — size the limits with that in mind.
 - The WebSocket endpoint (`/ws`) is the **only** route that accepts `?token=`; REST endpoints reject query-string tokens outright — send `Authorization: Bearer …` instead. Tokens placed in URLs must be percent-encoded (the bundled Dashboard and `super logs --follow` do this), so secrets containing `&`, `+`, `%`, or `/` survive the trip. Proxies commonly log query strings, so treat proxy logs as sensitive.
+- Every authenticated API mutation (non-GET) is appended to the **operation audit log** `logs/audit.log` by `superd` itself — see [Operation Audit](/docs/05-advanced-management/operation-audit/).
 
 ---
 
-> [!IMPORTANT] Licensed feature — `security` plugin
-> Sections below are **multi-user Access Tokens**, RBAC, and audit — **`security` plugin** (every subscription; **required for licensed startup**). Needs a valid `[license].key`, the plugin in `$SUPER_ROOT/plugins/`, and `auth_secret`. When loaded it **replaces** the OSS core auth gate (one middleware, not two).
+## Licensed deployments
 
-## Licensed deployments require `security`
+A valid `[license].key` **does not change authentication**: the same core gate (`SSO > auth_secret > none`) is used, and your `auth_secret`, named `su_…` tokens, and OIDC SSO keep working exactly as in OSS. What a license adds is the set of authorized **plugins** in `$SUPER_ROOT/plugins/` — currently `notify` (webhook notifications) and `isolation` (cgroup limits, Linux) — gated by the license `claims.grants`.
 
-**Every subscription includes the `security` plugin at no extra charge.** If `[license].key` verifies successfully, `superd` **refuses to start** unless:
-
-1. **`security` is listed in the signed license claims** (re-issue legacy keys that omit it).
-2. **`security.so` / `security.dylib` loads successfully** from `$SUPER_ROOT/plugins/`.
-3. **`auth_secret` is set** in `conf/super.toml` (Admin Bearer for bootstrap).
-4. **HTTP auth middleware is active** (the security plugin exports `authenticate`).
-
-Other licensed plugins (`ui`, `notify`, `isolation`, …) load only after these checks pass. OSS deployments (no valid license) are unchanged.
+| Signal | Behavior |
+| :--- | :--- |
+| Valid license | Authorized plugins load from `$SUPER_ROOT/plugins/`; API auth stays the core gate |
+| Retired grants (`security`, `ui`) in an older license | Treated as **no-ops** — no warning, no file required, startup is not blocked |
+| Missing plugin file for a granted plugin | Warning in the log and `super check`; the rest of the daemon runs |
+| `[license].key` set but invalid (bad signature, expired with `retain_grants_after_expiry = false`, or superd version outside the signed range) | Not treated as licensed — see below |
 
 ### Invalid or incompatible license key
 
-If `[license].key` is set but verification fails (bad signature, expired with `retain_grants_after_expiry = false`, or superd version outside the signed range), `superd` does **not** treat the deployment as licensed:
+If `[license].key` is set but verification fails, `superd` does **not** treat the deployment as licensed:
 
 | Signal | Behavior |
 | :--- | :--- |
 | Dev-style OSS (loopback, no plugins, no `auth_secret`) | **Degrade** — run OSS without plugins; stderr banner + `super check` / `super doctor` warnings |
-| Licensed intent (plugins under `plugins/`, `auth_secret` set, or non-loopback bind) | **Refuse startup** — avoids silent loss of API auth or licensed features |
+| Licensed intent (plugins under `plugins/`, `auth_secret` set, or non-loopback bind) | **Refuse startup** — avoids silent loss of licensed features |
 | `[license].strict = true` or `SUPER_LICENSE_STRICT=1` | **Refuse startup** always |
 
 The `SUPER_LICENSE` / `SUPER_LICENSE_STRICT` env overrides are documented in [Environment Variables](/docs/06-internals/environment-variables#license-licensed-deployments).
 
 Production subscription templates ship with `strict = true`. Fix the key, renew, or remove licensed-only configuration to run in OSS mode.
 
-| Mode | API auth | Startup if `security` missing |
+| Mode | API auth | Startup |
 | :--- | :--- | :--- |
-| OSS (loopback, no `auth_secret`) | Open | N/A |
-| OSS (`auth_secret` set) | Core Bearer = `auth_secret` | N/A |
-| OSS (non-loopback, no secret / no plugin) | — | **Refuse start** |
-| **Licensed** | ✅ Required (via `security`) | **Hard fail** |
+| OSS (loopback, no `auth_secret`) | Open | OK |
+| OSS (`auth_secret` set) | Core Bearer = `auth_secret` | OK |
+| OSS (non-loopback, no auth gate: no secret, no SSO) | — | **Refuse start** |
+| **Licensed** (valid key) | Same core gate (`auth_secret` / `su_…` tokens / SSO) | OK — loads authorized plugins |
 | **Invalid key + licensed intent / strict** | — | **Hard fail** (no OSS fallback) |
-
-> [!CAUTION]
-> **Legacy keys** without `security` in claims must be re-issued. **Partial installs** (license OK, `ui.so` present, `security.so` missing) also fail fast with an actionable error.
 
 #### Troubleshooting license verification
 
 When startup, `super check`, or `super doctor` reports a bad or incompatible license, try these steps locally (no daemon required for `check`):
 
-1. **`super check`** — re-validates `conf/super.toml`, including the license string and licensed-mode requirements.
+1. **`super check`** — re-validates `conf/super.toml`, including the license string and plugin grants.
 2. **`super doctor`** — runs the same config check, then probes a running daemon; prints the **root key** id this build trusts.
 
 Typical messages and what to do:
@@ -196,26 +194,9 @@ Typical messages and what to do:
 | Signature mismatch | Wrong, truncated, or tampered key string | Restore the exact key from your vendor portal; avoid editing `[license].key` |
 | Expired or version out of range | Policy or Super version span | Renew or upgrade per your subscription terms — see [Get Super Pro](/go/pro/) |
 
-## Enabling Authentication (Subscription)
-
-1. Add a valid `[license].key` in `conf/super.toml` (must authorize `security` — included with every subscription).
-2. Install **`security.so`** from your subscription delivery package into `$SUPER_ROOT/plugins/` (required for startup).
-3. Set `[server].auth_secret` in `super.toml` (required for startup):
-
-```toml
-# super.toml (subscription)
-[server]
-auth_secret = "my-super-secure-root-password"
-```
-
-Once the `security` plugin is active:
-
-1. All API requests require an `Authorization: Bearer <token>` header (except `/health` and the docs whitelist: `/api/docs`, `/api/v1/openapi.json`, SPA `/` + `/assets`). **`/metrics` requires Bearer** when auth is on — configure Prometheus with `authorization.credentials`.
-2. The Dashboard prompts for an **Access Token** when auth is required (or the admin/`auth_secret` string for bootstrap).
-
 ## Bootstrap with `auth_secret`
 
-Sign in with config `auth_secret` (Dashboard or `super login`), then create Access Tokens. Creating a token does **not** end the current root session:
+Sign in with config `auth_secret` (Dashboard or `super login`), then create API tokens. Creating a token does **not** end the current root session:
 
 ```bash
 curl -X POST http://127.0.0.1:9002/api/v1/auth/tokens \
@@ -224,25 +205,23 @@ curl -X POST http://127.0.0.1:9002/api/v1/auth/tokens \
   -d '{"name":"ci-bot","role":"operator"}'
 ```
 
-By default **`auth_secret` stays usable** even after tokens exist (with a Dashboard warning). Prefer generated `sk-...` tokens for day-to-day access.
-
-The **Access Tokens** page in the Dashboard (Account menu) appears when the **`security`** and **`ui`** plugins are loaded. You can always manage tokens via the HTTP API below without that UI.
+By default **`auth_secret` stays usable** even after tokens exist (with a Dashboard warning). Prefer generated `su_…` tokens for day-to-day access.
 
 ### Optional: disable `auth_secret`
 
-An **Admin** (including a root session still using `auth_secret`) can explicitly disable config `auth_secret` after **at least one Admin Access Token** exists:
+An **Admin** (including a root session still using `auth_secret`) can explicitly disable config `auth_secret` after **at least one Admin token** exists:
 
-- Dashboard → Access Tokens → **Disable auth_secret** (requires `ui` + `security`)
+- Dashboard → Settings → API Tokens → **Disable auth_secret**
 - Or `POST /api/v1/auth/secret/disable`
 
-State is persisted in `$SUPER_ROOT/data/auth_settings.json`. While disabled, Bearer/`auth_secret` login is rejected.
+State is persisted in the `auth_settings` table of `$SUPER_ROOT/data/auth.db`. While disabled, Bearer/`auth_secret` login is rejected.
 
-**Recovery:** revoke **all Admin** Access Tokens — `auth_secret` is re-enabled automatically. Startup still requires `auth_secret` to be set in `super.toml`.
+**Recovery:** revoke **all Admin** tokens — `auth_secret` is re-enabled automatically. Startup still reads `auth_secret` from `super.toml` as the configured break-glass credential.
 
-If `data/tokens.json` is **corrupt** (parse error), `superd` **refuses to start** instead of wiping tokens — see [FAQ — Corrupt tokens.json](/docs/06-internals/faq#corrupt-tokensjson).
+API token records, SSO sessions, and `auth_secret_disabled` all live in the owner-only `data/auth.db` (SHA-256 token hashes only). Keep it owner-readable (`chmod 600`) — `super doctor` flags group/world access.
 
 > [!WARNING]
-> Without `auth_secret` and without the `security` plugin, OSS `superd` has no `/api/v1/auth/*` routes (loopback stays open). Set `auth_secret` for a single admin Bearer, or load the `security` plugin for multi-user Access Tokens.
+> Without `auth_secret` and without SSO, `superd` has no `/api/v1/auth/*` routes (loopback stays open; non-loopback refuses to start). Set `auth_secret` for the single admin Bearer and named API tokens (`su_…`), or enable [OIDC SSO](/docs/02-essentials/sso/).
 
 ## Managing Tokens (HTTP API)
 

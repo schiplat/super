@@ -769,6 +769,75 @@ impl AuthStore {
         Ok(result.rows_affected() == 1)
     }
 
+    /// One live token by id (revoked rows are not returned).
+    pub async fn find_api_token_by_id(&self, id: &str) -> anyhow::Result<Option<ApiTokenRow>> {
+        let row = sqlx::query(
+            "SELECT id, token_prefix, name, role, created_by, created_at, last_used_at, expires_at \
+             FROM api_tokens WHERE id = ? AND revoked_at IS NULL",
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await
+        .context("find api token by id")?;
+        row.map(|r| api_token_from_row(&r)).transpose()
+    }
+
+    /// Rotate a token's secret in place (same id/name/role/expiry; the old
+    /// secret stops working immediately). `Ok(None)` when no live token has
+    /// that id.
+    pub async fn renew_api_token(
+        &self,
+        id: &str,
+        token_sha256: &[u8],
+        token_prefix: &str,
+        now: u64,
+    ) -> anyhow::Result<Option<ApiTokenRow>> {
+        let result = sqlx::query(
+            "UPDATE api_tokens SET token_sha256 = ?, token_prefix = ?, created_at = ?, \
+             last_used_at = NULL WHERE id = ? AND revoked_at IS NULL",
+        )
+        .bind(token_sha256)
+        .bind(token_prefix)
+        .bind(now as i64)
+        .bind(id)
+        .execute(&self.pool)
+        .await
+        .context("renew api token")?;
+        if result.rows_affected() == 0 {
+            return Ok(None);
+        }
+        self.find_api_token_by_id(id).await
+    }
+
+    // ---------------------------------------------------------- auth settings
+
+    /// Whether config `auth_secret` login is disabled. The self-heal invariant
+    /// lives in the caller: a disabled secret with no active Admin token is
+    /// re-enabled so the instance can never lock itself out.
+    pub async fn auth_secret_disabled(&self) -> anyhow::Result<bool> {
+        let value: Option<bool> =
+            sqlx::query_scalar("SELECT auth_secret_disabled FROM auth_settings WHERE id = 1")
+                .fetch_optional(&self.pool)
+                .await
+                .context("read auth settings")?;
+        Ok(value.unwrap_or(false))
+    }
+
+    pub async fn set_auth_secret_disabled(&self, disabled: bool) -> anyhow::Result<()> {
+        sqlx::query(
+            "INSERT INTO auth_settings (id, auth_secret_disabled, updated_at) \
+             VALUES (1, ?, ?) \
+             ON CONFLICT(id) DO UPDATE SET auth_secret_disabled = excluded.auth_secret_disabled, \
+              updated_at = excluded.updated_at",
+        )
+        .bind(disabled)
+        .bind(now_secs() as i64)
+        .execute(&self.pool)
+        .await
+        .context("write auth settings")?;
+        Ok(())
+    }
+
     pub async fn touch_api_token(&self, id: &str) -> anyhow::Result<()> {
         sqlx::query("UPDATE api_tokens SET last_used_at = ? WHERE id = ? AND revoked_at IS NULL")
             .bind(now_secs() as i64)

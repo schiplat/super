@@ -7,7 +7,6 @@ import { useAuthStore } from '@/stores/auth';
 import { useClipboard, useWindowSize } from '@vueuse/core';
 import StatusBadge from '@/components/StatusBadge.vue';
 import ActionButtons from '@/components/ActionButtons.vue';
-import Slot from '@/slots/Slot.vue';
 import BasePagination from '@/components/BasePagination.vue';
 import TopologyGraph from '@/components/TopologyGraph.vue';
 import EmptyProgramsState from '@/components/EmptyProgramsState.vue';
@@ -387,8 +386,6 @@ const hasActiveFilters = computed(() => activeFilter.value !== 'ALL' || !!select
                     <td class="font-mono text-xs tabular-nums text-muted-foreground">{{ formatTime(proc.updated_at) }}</td>
                     <td>
                       <div class="flex items-center justify-center gap-0.5">
-                        <!-- STABLE: process.actions — plugins read context.process.{id,name,status,pid}. Do not change :context shape without updating tests/slots.spec.ts + ui-bridge. -->
-                        <Slot name="process.actions" :context="{ process: proc }" />
                         <ActionButtons :id="proc.id" :status="proc.status" :name="proc.name" />
                       </div>
                     </td>

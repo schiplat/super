@@ -1,7 +1,7 @@
 ---
 title: ""
 homeTitle: "Super – Gestor de procesos API-first escrito en Rust"
-description: "Super es un gestor de procesos abierto y API-first escrito en Rust: configuración declarativa por TOML/REST, health checks, recuperación ante fallos, orquestación de dependencias y un libro de eventos auditable, ampliable con plugins con licencia para autenticación, alertas y límites de cgroup."
+description: "Super es un gestor de procesos abierto y API-first escrito en Rust: configuración declarativa por TOML/REST, health checks, recuperación ante fallos, orquestación de dependencias y un libro de eventos auditable; incluye autenticación OSS (admin secret, API tokens con nombre, SSO OIDC con Signet recomendado) con RBAC y auditoría de operaciones integrados, y se amplía con plugins con licencia para alertas y límites de cgroup."
 width: full
 toc: false
 ---
@@ -17,7 +17,7 @@ toc: false
 <h1 class="hero-title">
 Control de procesos que puedes<br><em>consultar, cambiar</em> y confiar
 </h1>
-<p class="hero-desc">Gestiona cualquier ejecutable con TOML declarativo o REST — health checks, recuperación ante fallos y orden de dependencias en un binario Rust. Cada evento de ciclo de vida va a un ledger consultable; despliega con rollback; añade plugins con licencia para gobernanza, alertas y límites cgroup.</p>
+<p class="hero-desc">Gestiona cualquier ejecutable con TOML declarativo o REST — health checks, recuperación ante fallos y orden de dependencias en un binario Rust. Cada evento de ciclo de vida va a un ledger consultable; despliega con rollback; añade plugins con licencia para alertas y límites cgroup.</p>
 <div class="hero-actions">
 <a href="/docs/01-getting-started/quick-start/" class="hp-btn hp-btn--primary">Empezar →</a>
 <a href="https://github.com/schiplat/super" class="hp-btn hp-btn--outline" target="_blank" rel="noopener">

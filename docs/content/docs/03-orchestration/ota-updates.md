@@ -72,7 +72,7 @@ curl -X PUT "http://127.0.0.1:9002/api/v1/programs/${PROGRAM_ID}" \
 
 Optional on the same `artifact` object (defaults **60** if omitted): `download_timeout`, `verify_timeout`. See [Artifact schema](#artifact-schema).
 
-With the `security` plugin: add `-H "Authorization: Bearer <token>"`.
+With auth on (`auth_secret`, `su_…` token, or SSO session): add `-H "Authorization: Bearer <token>"`.
 
 ### Via Stack (declarative, multi-service)
 

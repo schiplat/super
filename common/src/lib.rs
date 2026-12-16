@@ -16,7 +16,6 @@ pub mod plugin_abi;
 pub mod plugin_async;
 pub mod plugin_error;
 pub mod plugin_http_abi;
-pub mod plugin_ui_abi;
 pub mod program_validate;
 pub mod resources;
 pub mod security;
@@ -64,7 +63,6 @@ pub use license::{
 pub use plugin_abi::{PLUGIN_API_VERSION, PLUGIN_SYMBOL, SuperPluginV1, read_plugin_version};
 pub use plugin_error::{set_last_plugin_error, take_last_plugin_error};
 pub use plugin_http_abi::{HTTP_PLUGIN_API_VERSION, HTTP_PLUGIN_SYMBOL, SuperPluginHttpV1};
-pub use plugin_ui_abi::{SuperPluginUiV1, UI_PLUGIN_API_VERSION, UI_PLUGIN_SYMBOL};
 pub use program_validate::{
     ArtifactRestartPolicy, format_serde_json_error, format_toml_error,
     parse_artifact_restart_policy, parse_stack_from_str, signal_restart_missing_health_probe,

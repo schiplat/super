@@ -34,7 +34,7 @@ The official OSS image ships `superd` and `super` (API + CLI) on a **distroless*
 
 ### Pull and run
 
-The image ships with a default config at `/app/super/conf/super.toml` (`host = "0.0.0.0"`, port `9002`, placeholder `auth_secret = "CHANGE-ME-BEFORE-EXPOSE"`). A placeholder is public knowledge and **never authenticates anything**: on this non-loopback bind superd generates a random **ephemeral admin secret** at startup, persists it at `/app/super/data/auth_secret.generated` (stable across restarts) and prints it to the container log — retrieve it with `docker logs <container> 2>&1 | grep -i 'ephemeral admin secret'`. Use that secret for Dashboard login and `super --token` / `super login` — see [Authentication](/docs/02-essentials/authentication/#oss-admin-secret). Prefer publishing only to loopback on the host (`-p 127.0.0.1:9002:9002`) unless you intentionally expose the API.
+The image ships with a default config at `/app/super/conf/super.toml` (`host = "0.0.0.0"`, port `9002`, placeholder `auth_secret = "CHANGE-ME-BEFORE-EXPOSE"`). A placeholder is public knowledge and **never authenticates anything**: on this non-loopback bind superd generates a random **ephemeral admin secret** at startup, persists it at `/app/super/data/auth_secret.generated` (stable across restarts) and prints it to the container log — retrieve it with `docker logs <container> 2>&1 | grep -i 'ephemeral admin secret'`. Use that secret for Dashboard login and `super --token` / `super login` — see [Authentication](/docs/02-essentials/authentication/#admin-secret). Prefer publishing only to loopback on the host (`-p 127.0.0.1:9002:9002`) unless you intentionally expose the API.
 
 ```bash
 docker pull schiplat/super:latest
@@ -98,13 +98,13 @@ docker run --rm -p 127.0.0.1:9002:9002 \
 Place `super.toml` under `/path/to/conf/`. Reference profiles in `packaging/docker/conf/`:
 
 - **`super.toml`** — OSS default baked into the image (`host = "0.0.0.0"` so the container can accept mapped ports; core auth applies — see [Authentication](/docs/02-essentials/authentication/)). How to structure the file and every supported key: [Configuration](/docs/02-essentials/configuration) and [Config Reference](/docs/06-internals/config-reference).
-- **`super.subscription.example.toml`** — subscription template (not a runtime config — copy its contents into `super.toml`) with `[license].key`, `auth_secret`, and security plugin expectations. Parameter details: [Config Reference](/docs/06-internals/config-reference). Mandatory security plugin + `auth_secret` at startup: [Licensed deployments require security](/docs/02-essentials/authentication#licensed-deployments-require-security).
+- **`super.subscription.example.toml`** — subscription template (not a runtime config — copy its contents into `super.toml`) with `[license].key` and plugin expectations. Parameter details: [Config Reference](/docs/06-internals/config-reference). How licensed plugins load: [Licensed deployments](/docs/02-essentials/authentication#licensed-deployments).
 
 Drop stack files into `conf/conf.d/*` (TOML by default; legacy `.json` also works) to seed programs on startup.
 
-Non-loopback binds **require** a non-empty [`[server].auth_secret`](/docs/02-essentials/authentication/) (or the `security` plugin when licensed) — otherwise `superd` refuses to start. Prefer publishing Docker ports to `127.0.0.1` on the host unless you intentionally expose the API.
+Non-loopback binds **require** an auth gate — a non-empty [`[server].auth_secret`](/docs/02-essentials/authentication/) or [OIDC SSO](/docs/02-essentials/sso/) — otherwise `superd` refuses to start. Prefer publishing Docker ports to `127.0.0.1` on the host unless you intentionally expose the API.
 
-If you add licensed plugins, **`security.so` and `auth_secret` are required** for startup — security is included with every subscription. See [Licensed deployments require security](/docs/02-essentials/authentication#licensed-deployments-require-security).
+If you add licensed plugins, place the granted libraries (`notify`, `isolation`) under `$SUPER_ROOT/plugins/` and keep `[license].key` in `conf/super.toml`; see [Licensed deployments](/docs/02-essentials/authentication#licensed-deployments).
 
 ### Build from this repository
 

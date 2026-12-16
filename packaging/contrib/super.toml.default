@@ -51,12 +51,11 @@ files = ["conf/conf.d/*.toml"]
 #
 # Enable checklist:
 #   1. Drop plugin libs into $SUPER_ROOT/plugins/ (no "lib" prefix), e.g.:
-#        plugins/security.so|.dylib   — API auth / RBAC / audit (required)
-#        plugins/ui.so|.dylib         — web dashboard
 #        plugins/notify.so|.dylib     — IM / webhook notifications
 #        plugins/isolation.so|.dylib  — Linux cgroup CPU/memory limits
-#   2. Uncomment [server].auth_secret above and [license] below; fill in real values
-#   3. Restart superd — licensed mode hard-requires security + auth_secret
+#   2. Uncomment [license] below; fill in the real key (set [server].auth_secret
+#      above if you want API authentication — auth is built into the core)
+#   3. Restart superd — it verifies the license and loads the granted plugins
 #
 # Related files (also subscription; create when needed):
 #   conf/notify.toml     — notify plugin channels / templates

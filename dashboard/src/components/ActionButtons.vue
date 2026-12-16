@@ -3,7 +3,8 @@ import { computed, ref, nextTick } from 'vue';
 import { useProgramStore } from '@/stores/program';
 import { useAuthStore } from '@/stores/auth';
 import type { ProcessStatus } from '@/types';
-import { Trash2, RotateCw, Loader2, Play, Square, AlertTriangle, MoreHorizontal } from 'lucide-vue-next';
+import { Trash2, RotateCw, Loader2, Play, Square, AlertTriangle, MoreHorizontal, RefreshCw } from 'lucide-vue-next';
+import apiClient from '@/api/client';
 import UiButton from '@/components/ui/UiButton.vue';
 import UiDialog from '@/components/ui/UiDialog.vue';
 
@@ -18,6 +19,7 @@ const authStore = useAuthStore();
 
 const isGlobalBusy = computed(() => store.operatingIds.has(props.id));
 const currentAction = ref<'start' | 'stop' | 'restart' | 'remove' | null>(null);
+const hotReloading = ref(false);
 const showModal = ref(false);
 const pendingAction = ref<'start' | 'stop' | 'restart' | 'remove' | null>(null);
 
@@ -58,6 +60,19 @@ async function toggleDropdown() {
         right: `${window.innerWidth - rect.right}px`,
       };
     }
+  }
+}
+
+// Hot reload (SIGHUP): send the signal so the process re-reads its config.
+// OSS shell action — available to any role that can operate processes.
+async function hotReload() {
+  if (hotReloading.value || !authStore.canOperate || !isRunning.value) return;
+  hotReloading.value = true;
+  closeDropdown();
+  try {
+    await apiClient.post(`/api/v1/programs/${props.id}/signal`, { signal: 'hup' });
+  } finally {
+    hotReloading.value = false;
   }
 }
 
@@ -156,6 +171,18 @@ const programLabel = computed(() => {
             <Loader2 v-if="currentAction === 'restart'" class="w-4 h-4 animate-spin" />
             <RotateCw v-else class="w-4 h-4" />
             Restart
+          </button>
+          <!-- Hot Reload (SIGHUP) -->
+          <button
+            v-if="showLifecycle && isRunning"
+            class="flex items-center gap-2 px-3 py-2 rounded-[9px] text-sm text-muted-foreground hover:text-foreground hover:bg-muted/80 transition-colors"
+            :class="!canRestart ? 'opacity-20 pointer-events-none' : ''"
+            :disabled="!canRestart || hotReloading"
+            @click="hotReload"
+          >
+            <Loader2 v-if="hotReloading" class="w-4 h-4 animate-spin" />
+            <RefreshCw v-else class="w-4 h-4" />
+            Hot Reload
           </button>
           <!-- Delete -->
           <div v-if="showDelete" class="relative group/delete">

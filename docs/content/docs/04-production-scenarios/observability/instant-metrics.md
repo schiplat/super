@@ -18,7 +18,7 @@ When API auth is **off** (default loopback OSS without `auth_secret`):
 $ curl http://localhost:9002/metrics
 ```
 
-When auth is **on** (`auth_secret` or the `security` plugin), scrape with Bearer:
+When auth is **on** (`auth_secret` set or SSO enabled), scrape with Bearer:
 
 ```bash
 $ curl -H "Authorization: Bearer $SUPER_TOKEN" http://localhost:9002/metrics
@@ -56,7 +56,7 @@ scrape_configs:
   - job_name: 'super'
     authorization:
       type: Bearer
-      credentials: 'your-auth-secret-or-sk-token'
+      credentials: 'your-auth-secret-or-su-token'
     static_configs:
       - targets: ['127.0.0.1:9002']
 ```

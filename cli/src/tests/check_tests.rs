@@ -34,55 +34,6 @@ fn resolve_config_prefers_super_root_conf() {
 }
 
 #[test]
-fn licensed_ok_when_security_plugin_and_auth_present() {
-    let dir = std::env::temp_dir().join(format!(
-        "super-check-ok-{}",
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    let plugins = dir.join("plugins");
-    fs::create_dir_all(&plugins).unwrap();
-    fs::write(plugins.join("security.dylib"), b"fake").unwrap();
-
-    let errors =
-        licensed_requirement_errors(&["security".into(), "ui".into()], &plugins, Some("secret"));
-    assert!(errors.is_empty(), "{errors:?}");
-    let _ = fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn licensed_errors_without_security_plugin_or_auth() {
-    let dir = std::env::temp_dir().join(format!(
-        "super-check-err-{}",
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    let plugins = dir.join("plugins");
-    fs::create_dir_all(&plugins).unwrap();
-
-    let errors = licensed_requirement_errors(&["ui".into()], &plugins, Some("  "));
-    assert!(
-        errors
-            .iter()
-            .any(|e| e.contains("security' in license claims")),
-        "{errors:?}"
-    );
-    assert!(
-        errors.iter().any(|e| e.contains("security.so")),
-        "{errors:?}"
-    );
-    assert!(
-        errors.iter().any(|e| e.contains("auth_secret")),
-        "{errors:?}"
-    );
-    let _ = fs::remove_dir_all(&dir);
-}
-
-#[test]
 fn stray_program_tables_detected() {
     assert!(stray_program_tables_in_toml("[[program]]\nname = \"x\"\n"));
     assert!(stray_program_tables_in_toml("[[programs]]\n"));

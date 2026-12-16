@@ -23,7 +23,7 @@ port = 9002
 ```
 
 > [!CAUTION]
-> Default loopback bind keeps the API open for local CLI/scripts. Non-loopback binds **require** a non-empty [`auth_secret`](/docs/02-essentials/authentication/#oss-admin-secret) (or the daemon refuses to start). Multi-user Access Tokens need the **`security` plugin**. Prefer a firewall or reverse proxy if you expose the API.
+> Default loopback bind keeps the API open for local CLI/scripts. Non-loopback binds **require** an auth gate — a non-empty [`auth_secret`](/docs/02-essentials/authentication/#admin-secret) or [OIDC SSO](/docs/02-essentials/sso/) — or the daemon refuses to start. Named API tokens (`su_…`), viewer/operator/admin roles, SSO, and the operation audit log (`logs/audit.log`) are built into `superd` in every edition. Prefer a firewall or reverse proxy if you expose the API.
 
 If you use the repo's [example config](https://github.com/schiplat/super/blob/master/examples/demo/conf/super.toml), it also binds to port **9002** — keep CLI/API URLs in sync with your `super.toml`.
 
@@ -54,7 +54,7 @@ Expected output includes `Super Core starting...` and the listen address.
     schiplat/super:latest
   ```
 
-  The image binds `0.0.0.0` and ships a placeholder `auth_secret` in the baked `super.toml`. A placeholder is public knowledge and never authenticates anything: at startup superd generates a random **ephemeral admin secret** (persisted in `data/auth_secret.generated`, printed once to the container log). Core auth is **on** — every business API call needs that Bearer (Dashboard login, `super --token` / `super login`, or `Authorization: Bearer …`). `/health` stays open. Details: [Authentication](/docs/02-essentials/authentication/#oss-admin-secret).
+  The image binds `0.0.0.0` and ships a placeholder `auth_secret` in the baked `super.toml`. A placeholder is public knowledge and never authenticates anything: at startup superd generates a random **ephemeral admin secret** (persisted in `data/auth_secret.generated`, printed once to the container log). Core auth is **on** — every business API call needs that Bearer (Dashboard login, `super --token` / `super login`, or `Authorization: Bearer …`). `/health` stays open. Details: [Authentication](/docs/02-essentials/authentication/#admin-secret).
 
   ```bash
   # Host shell for steps 3–4: read the generated secret from the container log
@@ -82,7 +82,7 @@ curl http://127.0.0.1:9002/health
 ```
 
 > [!NOTE]
-> The `/health` endpoint is an **unauthenticated liveness probe** — it only says the API is reachable. On default **loopback OSS**, the REST API is open on the same port. With **core auth** (`auth_secret` set) or the `security` plugin, business endpoints require a Bearer while `/health` stays open.
+> The `/health` endpoint is an **unauthenticated liveness probe** — it only says the API is reachable. On default **loopback**, the REST API is open on the same port. With auth on (`auth_secret` set or SSO enabled), business endpoints require a Bearer while `/health` stays open.
 
 ## 3. Create Program via API
 
@@ -180,9 +180,9 @@ curl http://127.0.0.1:8080
 
 Open **[http://127.0.0.1:9002](http://127.0.0.1:9002)**.
 
-**OSS:** The embedded Dashboard shell loads (process list, logs, stack editor). Optional [core auth](/docs/02-essentials/authentication/#oss-admin-secret) may prompt for login.
+The embedded Dashboard loads (process list, logs, stack editor, Hot Reload). Optional [auth](/docs/02-essentials/authentication/#admin-secret) may prompt for login.
 
-**With subscription plugins:** The **`ui`** plugin adds Pro surfaces (Access Tokens, Notification Settings, hot-reload) when `security` / `notify` are also loaded — see [Dashboard](/docs/02-essentials/web-ui).
+**With the `notify` plugin:** the shell additionally shows the **Notifications** settings pages (`/settings/notify/*`) — see [Dashboard](/docs/02-essentials/web-ui).
 
 ---
 
@@ -199,18 +199,17 @@ Open **[http://127.0.0.1:9002](http://127.0.0.1:9002)**.
 
 ## Appendix: Licensed Plugins 💎
 
-Licensed Super Pro capabilities (Dashboard Pro extensions via `ui`, token authentication & RBAC, resource isolation, event notifications, operation audit) ship as **signed plugin libraries** — `.so` on Linux, `.dylib` on macOS. They run on the **same OSS `superd` and `super` binaries**; there is no separate "Pro daemon". Enabling licensed mode only adds three things from your subscription delivery:
+Licensed Super Pro capabilities (resource isolation, event notifications) ship as **signed plugin libraries** — `.so` on Linux, `.dylib` on macOS. They run on the **same `superd` and `super` binaries**; there is no separate "Pro daemon". Authentication, RBAC, SSO, and the operation audit log are already built into `superd` — a license does not change them. Enabling licensed mode adds two things from your subscription delivery:
 
 | Piece | Where | Notes |
 | :--- | :--- | :--- |
 | **`[license].key`** | `conf/super.toml` | Signed license authorizing your plugins |
-| **`auth_secret`** | `conf/super.toml` | Root bootstrap credential for first sign-in |
-| **Plugin libraries** (`security`, `ui`, `notify`, `isolation`, …) | `$SUPER_ROOT/plugins/` | `security` is **required** — multi-user tokens / RBAC / audit |
+| **Plugin libraries** (`notify`, `isolation`) | `$SUPER_ROOT/plugins/` | `notify` — webhook notifications; `isolation` — cgroup limits (Linux) |
 
 ```text
 $SUPER_ROOT/
 ├── conf/
-│   └── super.toml        # [license].key + auth_secret
+│   └── super.toml        # [license].key
 └── plugins/              # authorized .so / .dylib (filenames match the signed claims)
 ```
 
@@ -222,15 +221,15 @@ $SUPER_ROOT/
 # 1. Copy the plugin libraries from your subscription delivery package
 cp /path/to/subscription/plugins/* "$SUPER_ROOT/plugins/"
 
-# 2. Add [license].key and auth_secret to conf/super.toml
+# 2. Add [license].key to conf/super.toml
 
 # 3. Restart superd — it verifies the license, then loads the authorized plugins
 ```
 
 > [!IMPORTANT]
-> Licensed startup **fails fast** instead of silently losing API auth: `security` must load (file present **and** listed in the license claims) and `auth_secret` must be set — see [Licensed deployments require security](/docs/02-essentials/authentication#licensed-deployments-require-security). Without a valid `[license].key`, `superd` runs in OSS mode and ignores `plugins/`.
+> Plugins load only when listed in the signed license claims and present under `$SUPER_ROOT/plugins/`; a missing granted plugin logs a warning and `super check` reports it, while older licenses that also list retired ids (`security`, `ui`) keep working (those grants are no-ops). Without a valid `[license].key`, `superd` runs in OSS mode and ignores `plugins/`. See [Licensed deployments](/docs/02-essentials/authentication#licensed-deployments).
 
-**First sign-in** — with `security` active, bootstrap an **Admin** Access Token, then prefer `sk-…` tokens for day-to-day use:
+**Day-to-day access** works the same in both modes: sign in with `auth_secret` or SSO, create a named Admin token, then prefer `su_…` tokens:
 
 ```bash
 super login <auth_secret>
@@ -238,4 +237,4 @@ super token create admin --role admin
 super token list
 ```
 
-**Next.** Day-to-day topics (config, auth, Dashboard) are under **[Essentials](/docs/02-essentials/)**. Licensed governance (RBAC, audit, isolation, notify) is under **[Advanced Management](/docs/05-advanced-management/)**. You can request a **free 90-day Super Pro trial** ([Portal claim](https://platform.ddl.sconts.com/portal/claim?product=super-pro&plan=first-trials-001)); compare editions in the [feature matrix](/docs/07-editions/feature-matrix/).
+**Next.** Day-to-day topics (config, auth, Dashboard) are under **[Essentials](/docs/02-essentials/)**. RBAC, the operation audit log, isolation, and notify are under **[Advanced Management](/docs/05-advanced-management/)**. You can request a **free 90-day Super Pro trial** ([Portal claim](https://platform.ddl.sconts.com/portal/claim?product=super-pro&plan=first-trials-001)); compare editions in the [feature matrix](/docs/07-editions/feature-matrix/).

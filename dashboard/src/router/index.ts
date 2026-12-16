@@ -4,7 +4,8 @@ import ProcessList from '@/views/ProcessList.vue'
 import Login from '@/views/Login.vue'
 import { useCapabilitiesStore } from '@/stores/capabilities'
 
-// Lazy-loaded routes (OSS shell only — Tokens / Notify come from the Pro UI plugin)
+// Lazy-loaded routes (Notify UI lives in the shell; it only renders when the
+// `notify` plugin is loaded, see the `requiresNotify` guard below).
 const License = () => import('@/views/License.vue')
 const StackEditor = () => import('@/views/StackEditor.vue')
 const ProgramCreate = () => import('@/views/ProgramCreate.vue')
@@ -70,10 +71,41 @@ const router = createRouter({
           name: 'AuthSettings',
           component: () => import('@/views/AuthSettings.vue'),
         },
-        // Old URL: bookmarks and docs linked here before the rename.
+        {
+          path: 'settings/notify',
+          name: 'Notify',
+          component: () => import('@/views/notify/NotifyLayout.vue'),
+          meta: { requiresNotify: true },
+          children: [
+            { path: '', redirect: '/settings/notify/webhooks' },
+            {
+              path: 'webhooks',
+              name: 'NotifyWebhooks',
+              component: () => import('@/views/notify/NotifyWebhooks.vue'),
+              meta: { requiresNotify: true },
+            },
+            {
+              path: 'rules',
+              name: 'NotifyRules',
+              component: () => import('@/views/notify/NotifyRules.vue'),
+              meta: { requiresNotify: true },
+            },
+            {
+              path: 'delivery',
+              name: 'NotifyDelivery',
+              component: () => import('@/views/notify/NotifyDelivery.vue'),
+              meta: { requiresNotify: true },
+            },
+          ],
+        },
+        // Old URLs: bookmarks and docs linked here before the renames.
         {
           path: 'settings/authentication',
           redirect: '/settings/sso',
+        },
+        {
+          path: 'tokens',
+          redirect: '/settings/tokens',
         },
         {
           path: 'settings/tokens',
@@ -117,9 +149,6 @@ router.beforeEach(async (to) => {
   await caps.ensureDiscovered()
 
   if (to.meta.requiresNotify && !caps.notify) {
-    return { path: '/' }
-  }
-  if (to.meta.requiresSecurity && !caps.security) {
     return { path: '/' }
   }
   if (to.meta.requiresAuth && !caps.auth) {

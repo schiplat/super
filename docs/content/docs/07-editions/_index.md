@@ -13,12 +13,14 @@ The core is open-source under the [**MIT License**](https://opensource.org/licen
 | | **OSS** | **Licensed** |
 | :--- | :--- | :--- |
 | Binaries | `superd` + `super` (MIT) | **The same binaries** — drop-in enable, no reinstall |
-| What enables it | install & run | a valid `[license].key` in `conf/super.toml`, `[server].auth_secret`, **and** plugin libraries under `$SUPER_ROOT/plugins/` (`security` required) |
-| Plugins loaded | none | authorized ones only (verified against the key) |
-| Feature examples | process management, OTA, health checks, cron, event hooks, log rotation, **embedded Dashboard**, single-admin API auth | + multi-user tokens / RBAC / audit (`security`), cgroup limits (`isolation`, Linux), notifications (`notify`), Dashboard Pro extensions (`ui` plugin) |
+| What enables it | install & run | a valid `[license].key` in `conf/super.toml` **and** plugin libraries under `$SUPER_ROOT/plugins/` |
+| Plugins loaded | none | authorized ones only (verified against the key) — `notify`, `isolation` |
+| Feature examples | process management, OTA, health checks, cron, event hooks, log rotation, **embedded Dashboard**, `auth_secret` + named API tokens (`su_…`) + RBAC + **OIDC SSO** (Signet recommended), operation audit (`logs/audit.log`) | + cgroup limits (`isolation`, Linux), notifications (`notify`) and its dashboard page |
 | License | MIT | Commercial plugin license (see [Get Super Pro](/go/pro/)) |
 
 Licensed plugins are optional `.so` / `.dylib` files loaded at runtime after license verification — same binaries, no separate “Premium daemon.” If `[license].key` is absent (or invalid without licensed intent), `superd` runs in OSS mode and ignores the plugin directory.
+
+Authentication is the **same core implementation** in both modes: a license never takes over or changes the auth gate, tokens, or SSO.
 
 ## Terminology
 
@@ -28,7 +30,7 @@ These terms are used consistently across the documentation:
 | :--- | :--- |
 | **OSS** | The open-source run mode: `superd` + `super`, MIT, no plugins. |
 | **Licensed** | The run mode with a valid `[license].key` and commercial plugins loaded (also "licensed feature", "licensed plugins"). |
-| **Super Pro** | **Brand name** of the commercial plugin set (multi-user tokens / RBAC / audit, isolation, notify, Dashboard Pro UI). Used for purchasing and trials — [Get Super Pro](/go/pro/). The docs describe capabilities as *Licensed*. |
+| **Super Pro** | **Brand name** of the commercial plugin set (isolation, notify). Used for purchasing and trials — [Get Super Pro](/go/pro/). The docs describe capabilities as *Licensed*. |
 | **License key** | The signed `[license].key` value in `conf/super.toml`; runtime credential that authorizes which plugins load. |
 | **Plugin** | A signed `.so` / `.dylib` under `$SUPER_ROOT/plugins/` that implements a licensed capability. |
 
@@ -36,7 +38,7 @@ Pages mark licensed capabilities with **💎** and a "Licensed feature" callout 
 
 ## Switching between modes
 
-*   **OSS → Licensed:** add `[license].key` and `[server].auth_secret` to `conf/super.toml`, place the plugin libraries from your subscription into `$SUPER_ROOT/plugins/` (including **`security`**), then restart `superd`. Same binaries, nothing to rebuild.
+*   **OSS → Licensed:** add `[license].key` to `conf/super.toml`, place the plugin libraries from your subscription into `$SUPER_ROOT/plugins/`, then restart `superd`. Same binaries, nothing to rebuild. Authentication and SSO keep working unchanged.
 *   **Licensed → OSS:** remove the key (and plugin libraries), or use `[license].strict = false` behavior that degrades to OSS on an invalid key — see [Authentication](/docs/02-essentials/authentication#invalid-or-incompatible-license-key).
 
 > [!IMPORTANT]

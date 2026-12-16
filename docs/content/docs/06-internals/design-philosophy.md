@@ -35,8 +35,6 @@ flowchart TB
   end
 
   subgraph optional["Optional plugins runtime"]
-    SEC["security\nTokens · RBAC · audit"]
-    UI["ui\nPro UI extensions"]
     NOT["notify\nWebhooks · IM"]
     ISO["isolation\ncgroups Linux"]
   end
@@ -48,7 +46,8 @@ flowchart TB
     LOGS["logs/\ndaemon + child"]
     RUN["run/\nsocket · pidfile"]
     PLUG["plugins/*.so"]
-    AUTH["data/tokens.json\nLicensed tokens"]
+    AUTH["data/auth.db\nAuth · sessions · tokens"]
+    AUDIT["logs/audit.log\nOperation audit"]
   end
 
   subgraph workloads["Managed programs"]
@@ -67,7 +66,8 @@ flowchart TB
   LOGS --> MGR
   PLUG --> optional
   optional --> superd
-  AUTH -.->|Licensed| SEC
+  AUTH --> superd
+  AUDIT --> superd
 
   EVTW -->|batch INSERT| EVDB
   MGR -->|query / stats| EVDB
@@ -94,13 +94,13 @@ flowchart TB
 | **`data/events.db`** | SQLite event history (WAL mode): **all** lifecycle events — crashes, recoveries, cron runs, daemon startup/shutdown. The Manager queues records to a **background batch writer** so the actor loop never blocks on disk; retention is configurable via `[storage] events_keep_days`. See [Event History](/docs/03-orchestration/events/history). |
 | **`logs/`** | Daemon (`app.log`) and child process stdout/stderr (rotation configurable). Paths resolve under `SUPER_ROOT`. |
 | **`run/`** | Optional Unix socket (`run/superd.sock`) and pidfile when self-daemonizing. |
-| **`data/tokens.json`** | Licensed: Access Token hashes (`security` plugin). |
-| **`data/auth_settings.json`** | Licensed: `auth_secret_disabled` and related `security` flags. |
+| **`data/auth.db`** | OIDC SSO config, sessions, named API tokens (`su_…`), `auth_secret_disabled`, auth audit events. |
+| **`logs/audit.log`** | Operation audit: every authenticated API mutation plus system lifecycle lines (written by core). |
 | **Plugins** | Optional `.so` / `.dylib` loaded at runtime after license verification. `notify` subscribes to the same `SystemEvent` stream as OSS hooks. |
 
-**OSS (default):** loopback-first bind with an **embedded Dashboard**; API open on loopback unless `auth_secret` is set. Non-loopback binds require `auth_secret` or refuse to start. See [Authentication](/docs/02-essentials/authentication/) and [Configuration](/docs/02-essentials/configuration).
+**OSS (default):** loopback-first bind with an **embedded Dashboard**; API open on loopback unless `auth_secret` is set. Built-in auth includes named API tokens (`su_…`), viewer/operator/admin RBAC, **OIDC SSO** (Signet recommended; any standards-compliant OIDC provider works), and the operation audit log (`logs/audit.log`). Non-loopback binds require an auth gate or refuse to start. See [Authentication](/docs/02-essentials/authentication/) and [Configuration](/docs/02-essentials/configuration).
 
-**Subscription:** same `superd` binary; add `[license].key`, deploy plugin libraries under `plugins/`, and set `auth_secret`. The **`security` plugin is included with every subscription** and is required for licensed startup — API token auth and RBAC then protect the control plane. See [Authentication](/docs/02-essentials/authentication#licensed-deployments-require-security) and the [Feature matrix](/docs/07-editions/feature-matrix/).
+**Subscription:** same `superd` binary; add `[license].key` and deploy plugin libraries under `plugins/` (`notify`, `isolation`). Authentication, RBAC, SSO, and the operation audit log stay on the core implementation — a license only adds plugins. See [Authentication](/docs/02-essentials/authentication#licensed-deployments) and the [Feature matrix](/docs/07-editions/feature-matrix/).
 
 **Typical control flow:** an operator or pipeline sends `POST /api/v1/programs` (or `super add`) → the Manager validates config → spawns the child in its own **process group** → streams stdout/stderr to disk and WebSocket → records lifecycle events to the SQLite queue (batch-flushed to `events.db`) → health probes and dependency rules decide when downstream services start. Shutdown and OTA paths use the same Manager mailbox so state stays consistent under load.
 

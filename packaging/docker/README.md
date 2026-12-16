@@ -93,7 +93,7 @@ Two reference profiles ship under `packaging/docker/conf/`:
 | File | Profile | Baked into image? |
 | :--- | :--- | :---: |
 | `super.toml` | **OSS** — `0.0.0.0` + placeholder `auth_secret` (→ ephemeral generated secret), no license | Yes (default) |
-| `super.subscription.example.toml` | **Subscription** — `[license].key`, `auth_secret`, security plugin required | No — copy when mounting custom `conf/` |
+| `super.subscription.example.toml` | **Subscription** — `[license].key` + optional plugins (`notify`, `isolation`); auth stays core | No — copy when mounting custom `conf/` |
 
 | Path in container | Purpose |
 | :--- | :--- |

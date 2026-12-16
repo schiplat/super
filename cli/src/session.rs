@@ -78,9 +78,7 @@ pub async fn login_sso(config: &mut CliConfig, url: Option<&str>) -> anyhow::Res
         .await?;
     let status = response.status();
     if status == reqwest::StatusCode::NOT_FOUND {
-        anyhow::bail!(
-            "SSO is not enabled on this server (the security plugin owns auth, or this build has no SSO)"
-        );
+        anyhow::bail!("SSO is not enabled on this server");
     }
     if !status.is_success() {
         let body = response.text().await.unwrap_or_default();

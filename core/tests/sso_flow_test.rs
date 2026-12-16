@@ -1283,3 +1283,315 @@ async fn health_denied_identities_and_provider_outage_reporting() {
         );
     }
 }
+
+/// Token renew through the real router: the old secret dies immediately, the
+/// new one authenticates as the same identity, and non-admins can only renew
+/// their own token.
+#[tokio::test]
+async fn api_token_renew_rotates_and_enforces_ownership() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(AuthStore::open(&dir.path().join("auth.db")).await.unwrap());
+    let runtime = Arc::new(SsoRuntime::load(store.clone()).await.unwrap());
+    let state = AuthState::with_sso(
+        Some("oss-secret".into()),
+        Some(runtime),
+        AuthGate::CoreSecret,
+        false,
+        None,
+    );
+    let app = {
+        let api = Router::new().route("/api/v1/programs", axum::routing::get(|| async { "ok" }));
+        install_core_auth(api, state)
+    };
+
+    // An operator token and a viewer token, minted with the static secret.
+    let response = app
+        .clone()
+        .oneshot(json_request(
+            "POST",
+            "/api/v1/auth/tokens",
+            Some("oss-secret"),
+            json!({ "name": "ops", "role": "operator" }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let created = json_body(response).await;
+    let operator_token = created["token"].as_str().unwrap().to_string();
+    let operator_id = created["record"]["id"].as_str().unwrap().to_string();
+
+    let response = app
+        .clone()
+        .oneshot(json_request(
+            "POST",
+            "/api/v1/auth/tokens",
+            Some("oss-secret"),
+            json!({ "name": "readonly", "role": "viewer" }),
+        ))
+        .await
+        .unwrap();
+    let viewer_token = json_body(response).await["token"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    // An operator cannot renew somebody else's token, nor mint one.
+    assert_eq!(
+        app.clone()
+            .oneshot(json_request(
+                "POST",
+                "/api/v1/auth/tokens/other/renew",
+                Some(&operator_token),
+                json!({}),
+            ))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+
+    // Self-service renew: old secret dies, new secret has the same identity.
+    let response = app
+        .clone()
+        .oneshot(auth_request(
+            "POST",
+            &format!("/api/v1/auth/tokens/{operator_id}/renew"),
+            &operator_token,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let renewed = json_body(response).await;
+    let new_operator_token = renewed["token"].as_str().unwrap().to_string();
+    assert_ne!(new_operator_token, operator_token);
+    assert_eq!(renewed["record"]["id"], operator_id.as_str());
+    assert_eq!(renewed["record"]["role"], "operator");
+    assert_eq!(
+        app.clone()
+            .oneshot(auth_request("GET", "/api/v1/programs", &operator_token))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::UNAUTHORIZED,
+        "old secret is dead immediately"
+    );
+    assert_eq!(
+        app.clone()
+            .oneshot(auth_request("GET", "/api/v1/programs", &new_operator_token))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+
+    // An admin (the static secret) can renew any live token; a viewer cannot
+    // renew even their own? No — viewers may renew their own, never another.
+    let response = app
+        .clone()
+        .oneshot(auth_request(
+            "POST",
+            &format!("/api/v1/auth/tokens/{operator_id}/renew"),
+            &viewer_token,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    let response = app
+        .clone()
+        .oneshot(auth_request(
+            "POST",
+            &format!("/api/v1/auth/tokens/{operator_id}/renew"),
+            "oss-secret",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    // Renewing an unknown id is a 404.
+    assert_eq!(
+        app.clone()
+            .oneshot(auth_request(
+                "POST",
+                "/api/v1/auth/tokens/nope/renew",
+                "oss-secret",
+            ))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+}
+
+/// `disable auth_secret` retires the static secret only while an active Admin
+/// token exists; revoking every Admin token self-heals it back on.
+#[tokio::test]
+async fn disable_auth_secret_requires_admin_token_and_self_heals() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(AuthStore::open(&dir.path().join("auth.db")).await.unwrap());
+    let runtime = Arc::new(SsoRuntime::load(store.clone()).await.unwrap());
+    let state = AuthState::with_sso(
+        Some("oss-secret".into()),
+        Some(runtime),
+        AuthGate::CoreSecret,
+        false,
+        Some("config".into()),
+    );
+    let app = {
+        let api = Router::new().route("/api/v1/programs", axum::routing::get(|| async { "ok" }));
+        install_core_auth(api, state)
+    };
+
+    // No Admin token yet: status says "cannot disable", and the route refuses.
+    let response = app
+        .clone()
+        .oneshot(get("/api/v1/auth/status"))
+        .await
+        .unwrap();
+    let status = json_body(response).await;
+    assert_eq!(status["auth_secret_login_allowed"], true);
+    assert_eq!(status["auth_secret_disabled"], false);
+    assert_eq!(status["can_disable_auth_secret"], false);
+    assert_eq!(
+        app.clone()
+            .oneshot(auth_request(
+                "POST",
+                "/api/v1/auth/secret/disable",
+                "oss-secret"
+            ))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+
+    // Mint an Admin token, then disable the static secret.
+    let response = app
+        .clone()
+        .oneshot(json_request(
+            "POST",
+            "/api/v1/auth/tokens",
+            Some("oss-secret"),
+            json!({ "name": "root-token", "role": "admin" }),
+        ))
+        .await
+        .unwrap();
+    let admin_token = json_body(response).await["token"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let response = app
+        .clone()
+        .oneshot(get("/api/v1/auth/status"))
+        .await
+        .unwrap();
+    let status = json_body(response).await;
+    assert_eq!(status["can_disable_auth_secret"], true);
+    assert_eq!(
+        app.clone()
+            .oneshot(auth_request(
+                "POST",
+                "/api/v1/auth/secret/disable",
+                "oss-secret"
+            ))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+
+    // The static secret no longer authenticates; the Admin token still does.
+    assert_eq!(
+        app.clone()
+            .oneshot(auth_request("GET", "/api/v1/programs", "oss-secret"))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        app.clone()
+            .oneshot(auth_request("GET", "/api/v1/programs", &admin_token))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    let response = app
+        .clone()
+        .oneshot(get("/api/v1/auth/status"))
+        .await
+        .unwrap();
+    let status = json_body(response).await;
+    assert_eq!(status["auth_secret_disabled"], true);
+    assert_eq!(status["auth_secret_login_allowed"], false);
+
+    // Only admins may call secret/disable — an operator gets 403.
+    let response = app
+        .clone()
+        .oneshot(json_request(
+            "POST",
+            "/api/v1/auth/tokens",
+            Some(&admin_token),
+            json!({ "name": "ops", "role": "operator" }),
+        ))
+        .await
+        .unwrap();
+    let operator_token = json_body(response).await["token"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(
+        app.clone()
+            .oneshot(auth_request(
+                "POST",
+                "/api/v1/auth/secret/disable",
+                &operator_token,
+            ))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+
+    // Revoke every Admin token: the next status read self-heals the static
+    // secret back on so the instance can never lock itself out.
+    let tokens = json_body(
+        app.clone()
+            .oneshot(auth_request("GET", "/api/v1/auth/tokens", &admin_token))
+            .await
+            .unwrap(),
+    )
+    .await;
+    for row in tokens.as_array().unwrap() {
+        if row["role"] == "admin" {
+            let id = row["id"].as_str().unwrap();
+            let response = app
+                .clone()
+                .oneshot(auth_request(
+                    "DELETE",
+                    &format!("/api/v1/auth/tokens/{id}"),
+                    &admin_token,
+                ))
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        }
+    }
+    let response = app
+        .clone()
+        .oneshot(get("/api/v1/auth/status"))
+        .await
+        .unwrap();
+    let status = json_body(response).await;
+    assert_eq!(status["has_admin_token"], false);
+    assert_eq!(status["auth_secret_disabled"], false, "{status}");
+    assert_eq!(status["auth_secret_login_allowed"], true, "{status}");
+    assert_eq!(
+        app.clone()
+            .oneshot(auth_request("GET", "/api/v1/programs", "oss-secret"))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK,
+        "self-healed break-glass secret authenticates again"
+    );
+}

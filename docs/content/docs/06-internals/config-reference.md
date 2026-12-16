@@ -8,7 +8,7 @@ description: "Complete schema for super.toml."
 
 | Mark | Meaning |
 | :--- | :--- |
-| **💎 Subscription** | Requires valid `[license].key` in `conf/super.toml` and matching authorized plugin libraries. Single-admin [core auth](/docs/02-essentials/authentication/) and the embedded Dashboard are OSS (no 💎). |
+| **💎 Subscription** | Requires valid `[license].key` in `conf/super.toml` and matching authorized plugin libraries. [Authentication](/docs/02-essentials/authentication/) (`auth_secret`, named API tokens, OIDC SSO), RBAC, the operation audit log, and the embedded Dashboard are built in (no 💎). |
 | *(no mark)* | Available in OSS (with or without plugins). |
 
 > [!TIP] Free 90-day trial
@@ -18,7 +18,6 @@ description: "Complete schema for super.toml."
 
 | Location | Keys / file |
 | :--- | :--- |
-| `[server]` | `auth_secret` — OSS core auth **or** licensed `security` bootstrap (💎 required when licensed) |
 | `[license]` | `key` 💎 — cryptographically signed subscription token from your vendor |
 | `conf/conf.d/*` *(program stacks)* | `services[].resource_limits` (`cpu_quota`, `memory_limit`, `memory_warn_percent`, `memory_warn_headroom`, `memory_high`) 💎 |
 | `conf/notify.toml` *(separate file)* | `[[channels]]` 💎 — see [Event Notifications](/docs/05-advanced-management/event-notifications) |
@@ -35,9 +34,8 @@ The instance root is resolved from `SUPER_ROOT` first, then the binary's directo
 | `conf/super.toml` | Daemon settings (this file) |
 | `conf/notify.toml` | Licensed notify plugin config (optional) |
 | `data/` | Persisted registry / auth state |
-| `data/tokens.json` | 💎 Access Token records (`security` plugin). |
-| `data/auth_settings.json` | 💎 `security` plugin: currently `auth_secret_disabled` (turn off bootstrap `auth_secret` login). |
-| `logs/` | Daemon (`app.log`) and child process logs |
+| `data/auth.db` | SSO config, sessions, named API tokens (`su_…`), `auth_secret_disabled` (`auth_settings`), auth audit events. |
+| `logs/` | Daemon (`app.log`), operation audit (`audit.log`), and child process logs |
 | `run/` | Runtime files; default pidfile `run/superd.pid` when self-daemonizing |
 | `plugins/` | Licensed `.so` / `.dylib` libraries |
 
@@ -47,7 +45,7 @@ Global settings for the daemon.
 
 | Key | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `auth_secret` | string | — | Admin Bearer secret. **Non-empty enables OSS [core auth](/docs/02-essentials/authentication/).** Required for non-loopback TCP binds (unless `security` is active). **Licensed 💎:** also required for `security` plugin startup / bootstrap; Admins may later disable login with it after creating an Admin Access Token. Top-level `auth_secret` keys are **rejected** (must live here under `[server]`). |
+| `auth_secret` | string | — | Admin Bearer secret. **Non-empty enables [authentication](/docs/02-essentials/authentication/).** Required for non-loopback TCP binds unless another auth gate is active (OIDC SSO). Admins may later disable login with it after creating an Admin token (`POST /api/v1/auth/secret/disable`). Top-level `auth_secret` keys are **rejected** (must live here under `[server]`). |
 | `host` | string | `127.0.0.1` | Bind address for API and Dashboard. |
 | `port` | int | `9002` | Bind port. |
 | `shutdown_timeout` | int | `10` | Seconds to wait for SIGTERM before SIGKILL during shutdown. |
@@ -90,7 +88,7 @@ Global settings for the daemon.
 
 ## `[license]` — subscription key (Licensed 💎)
 
-Optional section in `conf/super.toml`. When present and valid, `superd` loads authorized plugins from `plugins/` and **requires the bundled `security` plugin** (`security.so` + `auth_secret`) or refuses startup. See [Licensed deployments require security](/docs/02-essentials/authentication#licensed-deployments-require-security).
+Optional section in `conf/super.toml`. When present and valid, `superd` loads the plugins authorized by the key's claims from `plugins/` — currently `notify` and `isolation`. Authentication stays on the built-in core gate; older licenses that also list retired ids (`security`, `ui`) keep working (those grants are no-ops). See [Licensed deployments](/docs/02-essentials/authentication#licensed-deployments).
 
 When a key is present but **does not verify**, behavior depends on deployment signals:
 

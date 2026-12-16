@@ -259,7 +259,7 @@ pub fn build_api_client(server: &str, token: Option<&String>) -> anyhow::Result<
     }
 }
 
-/// Verify credentials against a server with the security plugin (POST /api/v1/auth/login).
+/// Verify credentials against a server (POST /api/v1/auth/login).
 pub async fn verify_credentials(server: &str, token: &str) -> anyhow::Result<()> {
     let client = build_api_client(server, Some(&token.to_string()))?;
     let (base, _) = split_server(server);
@@ -285,8 +285,7 @@ pub async fn verify_credentials(server: &str, token: &str) -> anyhow::Result<()>
             }
         }
         reqwest::StatusCode::NOT_FOUND => Err(anyhow::anyhow!(
-            "Login requires superd with the security plugin loaded. \
-             This server ({server}) returned 404 for /api/v1/auth/login."
+            "Login endpoint unavailable: this server ({server}) returned 404 for /api/v1/auth/login."
         )),
         status => Err(anyhow::anyhow!("Login failed: server returned {status}.")),
     }

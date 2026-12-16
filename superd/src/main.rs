@@ -2,7 +2,7 @@ use anyhow::Context;
 use axum::{
     Router,
     extract::Request,
-    http::{HeaderValue, StatusCode, Uri, header},
+    http::{HeaderValue, StatusCode, Uri},
     middleware::Next,
     response::{IntoResponse, Response},
 };
@@ -17,9 +17,8 @@ use std::path::{Path, PathBuf};
 use super_core::{
     ManagerHandle, api, auth, bootstrap,
     plugin::{
-        PluginHost, RunMode, attach_http_plugins, enforce_license_degradation_policy,
-        load_ui_plugin, log_license_degradation, normalize_ui_path, validate_licensed_auth_secret,
-        validate_licensed_security,
+        PluginHost, attach_http_plugins, enforce_license_degradation_policy,
+        log_license_degradation,
     },
     resolve_root,
 };
@@ -30,22 +29,6 @@ mod daemonize;
 mod embedded_ui;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-
-/// Map `/api/v1/plugins/{id}/ui.js|ui.css` → the asset key served by the ui
-/// plugin. Returns None for every other API path (they 404 as before).
-fn plugin_ui_bundle_path(path: &str) -> Option<&'static str> {
-    const PREFIX: &str = "/api/v1/plugins/";
-    let rest = path.strip_prefix(PREFIX)?;
-    let (id, file) = rest.split_once('/')?;
-    if id != "ui" {
-        return None;
-    }
-    match file {
-        "ui.js" => Some("ui.js"),
-        "ui.css" => Some("ui.css"),
-        _ => None,
-    }
-}
 
 #[derive(Debug, Parser)]
 #[command(
@@ -74,10 +57,8 @@ struct Cli {
 async fn ui_fallback_handler(
     uri: Uri,
     method: axum::http::Method,
-    ui: Option<std::sync::Arc<super_core::plugin::UiPluginHandle>>,
     auth_required: bool,
     is_licensed: bool,
-    ui_plugin_ids: Vec<String>,
 ) -> Response {
     let path = uri.path();
     if path.starts_with("/api/")
@@ -85,17 +66,6 @@ async fn ui_fallback_handler(
         || path.starts_with("/metrics")
         || path.starts_with("/ws")
     {
-        // Slot extension bundles: /api/v1/plugins/{id}/ui.js|ui.css from the
-        // ui plugin's resolve FFI (falls through when no ui plugin).
-        if let Some(asset_path) = plugin_ui_bundle_path(path) {
-            if let Some(ui) = ui.as_ref()
-                && let Some(resp) =
-                    serve_ui_asset(ui, asset_path, auth_required, is_licensed, false, &[]).await
-            {
-                return resp;
-            }
-            return StatusCode::NOT_FOUND.into_response();
-        }
         return StatusCode::NOT_FOUND.into_response();
     }
 
@@ -110,135 +80,28 @@ async fn ui_fallback_handler(
     // than return HTML browsers then parse as a module.
     let last_segment = path.rsplit('/').next().unwrap_or("");
     let spa_fallback_allowed = !path.starts_with("/assets/") && !last_segment.contains('.');
-    let file_path = normalize_ui_path(path);
+    let file_path =
+        common::sanitize_ui_asset_path(path).unwrap_or_else(|| "index.html".to_string());
 
-    let inject = |raw: &[u8], auth: bool, lic: bool| {
-        inject_ui_config_with_plugins(raw, auth, lic, &ui_plugin_ids)
-    };
+    let inject = |raw: &[u8], auth: bool, lic: bool| inject_ui_config(raw, auth, lic);
 
-    // Licensed ui plugin assets take precedence (optional override / hot
-    // path), but a plugin MISS falls through to the OSS embedded dashboard
-    // instead of 404ing: the plugin bundles its own dist snapshot, and a
-    // plugin built against an older/newer shell dist must not break assets
-    // (e.g. self-hosted monaco under /monaco/…) the OSS binary provides.
-    if let Some(ui) = ui.as_ref()
-        && let Some(resp) = serve_ui_asset(
-            ui,
-            &file_path,
-            auth_required,
-            is_licensed,
-            false,
-            &ui_plugin_ids,
-        )
-        .await
-    {
-        return resp;
-    }
-
-    // OSS base: Dashboard embedded in this binary.
+    // Dashboard embedded in this binary (single source of truth).
     if let Some(resp) = embedded_ui::response(&file_path, auth_required, is_licensed, inject) {
         return resp;
     }
 
-    // SPA fallback (document-style paths only): prefer the plugin's
-    // index.html when a plugin is loaded, else the OSS embed's.
     if spa_fallback_allowed {
-        if let Some(ui) = ui.as_ref() {
-            let resp = spa_fallback(ui, auth_required, is_licensed, &ui_plugin_ids).await;
-            if resp.status() != StatusCode::NOT_FOUND {
-                return resp;
-            }
-        }
         return embedded_ui::spa_index(auth_required, is_licensed, inject);
     }
     StatusCode::NOT_FOUND.into_response()
 }
 
-async fn spa_fallback(
-    ui: &super_core::plugin::UiPluginHandle,
-    auth_required: bool,
-    is_licensed: bool,
-    ui_plugin_ids: &[String],
-) -> Response {
-    serve_ui_asset(
-        ui,
-        "index.html",
-        auth_required,
-        is_licensed,
-        true,
-        ui_plugin_ids,
-    )
-    .await
-    .unwrap_or(StatusCode::NOT_FOUND.into_response())
-}
-
-/// Resolve a UI asset through the plugin and build the response.
-///
-/// The resolve FFI runs on the blocking pool under a 10 s wall-clock budget
-/// (mirroring the HTTP host's plugin-call budget): a plugin that never
-/// answers must not pin a core async worker, and this fallback path sits
-/// *outside* the API router's `request_timeout_secs` layer, so the budget
-/// has to live here. `TimedOut` fails closed with 504 — never SPA fallback,
-/// which would mask a wedged plugin as a routing miss.
-async fn serve_ui_asset(
-    ui: &super_core::plugin::UiPluginHandle,
-    file_path: &str,
-    auth_required: bool,
-    is_licensed: bool,
-    inject_config: bool,
-    ui_plugin_ids: &[String],
-) -> Option<Response> {
-    match ui.resolve_bounded(file_path).await {
-        super_core::plugin::UiResolveOutcome::Asset { mime, data } => {
-            let body = if inject_config || file_path == "index.html" {
-                inject_ui_config_with_plugins(&data, auth_required, is_licensed, ui_plugin_ids)
-            } else {
-                bytes::Bytes::from(data)
-            };
-
-            let mut headers = axum::http::HeaderMap::new();
-            headers.insert(
-                header::CONTENT_TYPE,
-                HeaderValue::from_str(&mime)
-                    .unwrap_or_else(|_| HeaderValue::from_static("application/octet-stream")),
-            );
-            if file_path == "index.html" || file_path.is_empty() || file_path == "/" {
-                headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
-            } else {
-                headers.insert(
-                    header::CACHE_CONTROL,
-                    HeaderValue::from_static("public, max-age=31536000, immutable"),
-                );
-            }
-
-            Some((headers, body).into_response())
-        }
-        super_core::plugin::UiResolveOutcome::Missing => None,
-        super_core::plugin::UiResolveOutcome::TimedOut => {
-            tracing::warn!(
-                "UI plugin resolve timed out for '{}'; answering 504 (fail closed)",
-                file_path
-            );
-            Some((StatusCode::GATEWAY_TIMEOUT, "ui plugin timed out\n").into_response())
-        }
-    }
-}
-
-/// Inject shell config + plugin-UI manifest into index.html.
-///
-/// Also advertises plugin UI bundles via `window.__SUPER_PLUGINS__` so the
-/// shell's loader can import them (slot extensions live in plugin JS).
-fn inject_ui_config_with_plugins(
-    raw_html: &[u8],
-    auth_required: bool,
-    is_licensed: bool,
-    ui_plugin_ids: &[String],
-) -> bytes::Bytes {
+/// Inject shell config into index.html.
+fn inject_ui_config(raw_html: &[u8], auth_required: bool, is_licensed: bool) -> bytes::Bytes {
     let html_str = String::from_utf8_lossy(raw_html);
     let edition = if is_licensed { "licensed" } else { "oss" };
-    let plugins_json = serde_json::to_string(ui_plugin_ids).unwrap_or_else(|_| "[]".into());
     let config_js = format!(
-        "window.__SUPER_CONFIG__ = {{ edition: '{edition}', auth_required: {auth_required}, version: '{VERSION}' }};window.__SUPER_PLUGINS__ = {plugins_json};",
+        "window.__SUPER_CONFIG__ = {{ edition: '{edition}', auth_required: {auth_required}, version: '{VERSION}' }};",
         auth_required = auth_required,
     );
     let mut injected = html_str.replace("window.__SUPER_CONFIG__ = defaultConfig;", &config_js);
@@ -323,10 +186,9 @@ async fn ui_security_headers_middleware(req: axum::extract::Request, next: Next)
         (
             "Content-Security-Policy",
             // `unsafe-inline` for scripts is required by the shell contract:
-            // superd injects `window.__SUPER_CONFIG__` / `__SUPER_PLUGINS__`
-            // as an inline <script> into index.html (see
-            // inject_ui_config_with_plugins), and a static CSP cannot pin a
-            // per-response hash because the injected values vary. Same-origin
+            // superd injects `window.__SUPER_CONFIG__` as an inline <script>
+            // into index.html (see inject_ui_config), and a static CSP cannot
+            // pin a per-response hash because the injected values vary. Same-origin
             // `self` still governs every external script; the high-value
             // vectors stay closed (object-src 'none', base-uri 'none',
             // frame-ancestors 'none').
@@ -421,14 +283,15 @@ async fn async_main() -> anyhow::Result<()> {
     let loaded_plugins = plugin_host.loaded_plugins.clone();
     let is_licensed = plugin_host.is_licensed();
     let mut plugin_runtime = plugin_host.runtime;
-    let auth_expected = plugin_runtime.loaded_ids.iter().any(|id| id == "security");
     let extension = plugin_runtime.take_extension();
-    let ui_plugin = load_ui_plugin(&plugin_runtime);
 
     let core = bootstrap(extension).await?;
 
+    // Operation audit (logs/audit.log) — written by core, best-effort.
+    auth::audit::install(auth::audit::AuditLog::new(core.paths.log_dir.clone()));
+
     let config_path = root.join("conf").join("super.toml");
-    // Failed-auth throttling (OSS Bearer + security plugin share one guard).
+    // Failed-auth throttling for the single core gate.
     super_core::auth::AuthThrottle::configure_shared(
         core.config.server.auth_max_failures,
         std::time::Duration::from_secs(core.config.server.auth_failure_window),
@@ -444,29 +307,12 @@ async fn async_main() -> anyhow::Result<()> {
         log_license_degradation(reason);
     }
 
-    validate_licensed_security(
-        plugin_host.mode,
-        plugin_host.claims.as_ref(),
-        &loaded_plugins,
-        &plugin_host.installed_plugins,
-        &plugin_host.plugins_dir,
-    )?;
-    validate_licensed_auth_secret(
-        plugin_host.mode,
-        &loaded_plugins,
-        core.config.server.auth_secret.as_deref(),
-    )?;
-
     if is_licensed {
         tracing::info!(
             "Licensed plugins active: {:?} (loaded: {:?})",
             licensed_plugins,
             loaded_plugins
         );
-    }
-
-    if ui_plugin.is_some() {
-        tracing::info!("Licensed UI plugin active");
     }
 
     let license_info = plugin_host.claims.as_ref().map(|claims| {
@@ -497,27 +343,19 @@ async fn async_main() -> anyhow::Result<()> {
         core.log_tx,
         core.shutdown_tx,
         core.config.clone(),
-        !auth_expected,
+        true,
         license_info,
         branding_dir,
     );
 
-    let (mut api_router, plugin_auth_active) =
-        attach_http_plugins(base_router, &plugin_runtime, &core.paths)?;
+    let mut api_router = attach_http_plugins(base_router, &plugin_runtime, &core.paths)?;
 
-    if plugin_host.mode == RunMode::Licensed && !plugin_auth_active {
-        anyhow::bail!(
-            "Licensed deployment requires the security plugin HTTP auth middleware, but it is not active. \
-             Ensure security.so exports authenticate and re-check superd logs."
-        );
-    }
+    let auth_required;
 
-    let mut auth_required = plugin_auth_active;
-
-    // OSS mode: exactly one gate — SSO when enabled, else the static secret,
-    // else none (loopback only). The SSO store is opened even when SSO is off
-    // so the Web UI can enable it without a restart.
-    if !plugin_auth_active {
+    // Exactly one gate — SSO when enabled, else the static secret, else none
+    // (loopback only). The SSO store is opened even when SSO is off so the Web
+    // UI can enable it without a restart. Licensed mode uses the same gate.
+    {
         let loopback = common::is_loopback_bind_host(&core.config.server.host);
         let secret = auth::non_empty_auth_secret(core.config.server.auth_secret.as_deref());
 
@@ -584,7 +422,7 @@ async fn async_main() -> anyhow::Result<()> {
             && sso_runtime
                 .as_ref()
                 .is_some_and(|runtime| runtime.enabled());
-        let gate = auth::AuthGate::resolve(secret.as_deref(), false, sso_enabled);
+        let gate = auth::AuthGate::resolve(secret.as_deref(), sso_enabled);
         if gate == auth::AuthGate::None && !loopback {
             anyhow::bail!(
                 "Refusing to bind to {} without authentication. \
@@ -609,7 +447,6 @@ async fn async_main() -> anyhow::Result<()> {
             }
             auth::AuthGate::Sso => tracing::info!("API auth using SSO (OIDC) sessions"),
             auth::AuthGate::None => tracing::warn!("API is unauthenticated (loopback bind)"),
-            auth::AuthGate::Plugin => {}
         }
         tracing::info!("Core HTTP auth middleware active");
 
@@ -685,29 +522,11 @@ async fn async_main() -> anyhow::Result<()> {
 
     let auth_flag = auth_required;
     let licensed_flag = is_licensed;
-    let ui_handle = ui_plugin.clone();
-    // Plugin ids with a UI bundle the shell should import (slot extensions),
-    // suffixed with the plugin build_id so the loader cache-busts the bundle
-    // URL (`ui@1.7.1` → /api/v1/plugins/ui/ui.js?v=1.7.1) — the endpoint URL
-    // is otherwise stable, so browsers kept serving a year-long immutable
-    // cache across plugin upgrades.
-    let ui_plugin_ids: Vec<String> = match ui_plugin.as_ref() {
-        Some(ui) => vec![match ui.build_id() {
-            Some(build_id) => format!("ui@{build_id}"),
-            None => "ui".to_string(),
-        }],
-        None => Vec::new(),
-    };
     let app = Router::new()
         .merge(api_router)
-        .fallback(move |req: Request| {
-            let ui = ui_handle.clone();
-            let ids = ui_plugin_ids.clone();
-            async move {
-                let (parts, _body) = req.into_parts();
-                ui_fallback_handler(parts.uri, parts.method, ui, auth_flag, licensed_flag, ids)
-                    .await
-            }
+        .fallback(move |req: Request| async move {
+            let (parts, _body) = req.into_parts();
+            ui_fallback_handler(parts.uri, parts.method, auth_flag, licensed_flag).await
         })
         .layer(axum::middleware::from_fn(ui_security_headers_middleware));
 
@@ -732,7 +551,7 @@ async fn async_main() -> anyhow::Result<()> {
         if !common::is_loopback_bind_host(&server.host) && !auth_required {
             anyhow::bail!(
                 "Refusing to bind to {} without authentication. \
-                 Set [server].auth_secret in conf/super.toml, bind to 127.0.0.1, or load the security plugin.",
+                 Set [server].auth_secret in conf/super.toml, bind to 127.0.0.1, or configure SSO.",
                 server.host
             );
         }

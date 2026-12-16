@@ -1,7 +1,7 @@
 ---
 title: ""
 homeTitle: "Super – Rust 打造的 API 优先进程管理器"
-description: "Super 是一款开源、API 优先的 Rust 进程管理器：声明式 TOML/REST 配置、健康检查、崩溃自动恢复、依赖编排与可查询事件台账，并可通过授权插件扩展鉴权、告警与 cgroup 资源隔离。"
+description: "Super 是一款开源、API 优先的 Rust 进程管理器：声明式 TOML/REST 配置、健康检查、崩溃自动恢复、依赖编排与可查询事件台账；内置认证（admin secret、命名 API Token、OIDC SSO 主推 Signet）、RBAC 与操作审计，并可通过授权插件扩展告警与 cgroup 资源隔离。"
 width: full
 toc: false
 ---
@@ -17,7 +17,7 @@ toc: false
 <h1 class="hero-title">
 可查询、可变更、<br><em>可信任</em>的进程控制
 </h1>
-<p class="hero-desc">用声明式 TOML 或 REST 管理任意可执行文件 —— 健康检查、崩溃恢复与依赖启动顺序，尽在一个 Rust 二进制中。每个生命周期事件写入可查询账本，部署带回滚；需要治理、告警与 cgroup 限额时再加载许可插件。</p>
+<p class="hero-desc">用声明式 TOML 或 REST 管理任意可执行文件 —— 健康检查、崩溃恢复与依赖启动顺序，尽在一个 Rust 二进制中。每个生命周期事件写入可查询账本，部署带回滚；告警与 cgroup 限额可按需加载许可插件。</p>
 <p class="hero-desc" style="font-size: 0.875rem; color: #9c9890; margin-top: -0.5rem;">文档正文目前为英文；切换语言仅影响本站首页。</p>
 <div class="hero-actions">
 <a href="/docs/01-getting-started/quick-start/" class="hp-btn hp-btn--primary">快速开始 →</a>

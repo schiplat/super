@@ -107,15 +107,6 @@ fn metrics_and_websocket_are_read_only() {
 }
 
 #[test]
-fn plugin_ui_assets_stay_readable() {
-    assert!(is_allowed(
-        &UserRole::Viewer,
-        &method("GET"),
-        "/api/v1/plugins/ui/ui.js"
-    ));
-}
-
-#[test]
 fn token_management_is_admin_only() {
     assert_eq!(
         required_role(&method("GET"), "/api/v1/auth/tokens"),

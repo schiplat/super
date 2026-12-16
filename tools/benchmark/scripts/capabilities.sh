@@ -56,7 +56,7 @@ capabilities_json() {
   },
   "auth_rbac_audit": {
     "super-oss":     "none",
-    "super-pro":     "security plugin",
+    "super-pro":     "notify + isolation plugins",
     "supervisord":   "basic (password)",
     "pm2":           "none"
   }

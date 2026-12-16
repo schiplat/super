@@ -1,4 +1,4 @@
-//! Built-in Dashboard assets (OSS). Served when no licensed `ui` plugin is loaded.
+//! Built-in Dashboard assets (OSS) embedded into `superd`.
 
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};

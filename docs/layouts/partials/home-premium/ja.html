@@ -2,27 +2,27 @@
   <div class="home-premium-header">
     <div class="home-premium-title-row">
       <h2 class="home-section-title">
-        公式プラグイン
-        <span class="home-section-premium-tag"><span aria-hidden="true">💎</span> 商用</span>
+        サブスクリプションプラグイン
+        <span class="home-section-premium-tag"><span aria-hidden="true">💎</span> Licensed</span>
       </h2>
       <a class="home-premium-cta" href="/go/pro/">Get Super Pro</a>
     </div>
-    <p class="home-section-lead">すべてのユーザーが同じ <code>superd</code> バイナリを使用。商用機能は署名済み<strong>プラグイン</strong>として提供 — <code>conf/super.toml</code> に有効な <code>[license].key</code> と<code>[server].auth_secret</code> を追加し、認可されたライブラリを <code>$SUPER_ROOT/plugins/</code> に配置。ライセンスに列挙されたプラグインのみランタイムでロードされます。</p>
+    <p class="home-section-lead">すべての環境で同じ <code>superd</code> バイナリ。認証・RBAC・SSO・操作監査ログ・組み込みダッシュボードは<strong>コアに内蔵</strong>されています。追加機能は署名付き<strong>プラグイン</strong>として提供されます — <code>conf/super.toml</code> に <code>[license].key</code> を追加し、認可されたライブラリを <code>$SUPER_ROOT/plugins/</code> に配置してください。実行時に読み込まれるのは鍵に記載されたモジュールのみです。</p>
   </div>
-  <div class="home-plugin-flow" aria-label="商用版デプロイ 3 ステップ">
+  <div class="home-plugin-flow" aria-label="ライセンス導入の 3 ステップ">
     <div class="home-plugin-flow-step">
       <span class="home-plugin-flow-num">1</span>
       <div>
-        <strong>ライセンスと auth_secret を設定</strong>
-        <div class="home-plugin-flow-desc"><code>[license].key</code> を貼り付け、<code>[server].auth_secret</code> を設定（<code>security</code> 起動 / ブートストラップに必須）</div>
+        <strong>ライセンスを設定</strong>
+        <div class="home-plugin-flow-desc"><code>[license]</code> に鍵を貼り付け（API 認証を有効にする場合は <code>[server].auth_secret</code> または SSO を設定）</div>
       </div>
     </div>
     <span class="home-plugin-flow-arrow" aria-hidden="true"></span>
     <div class="home-plugin-flow-step">
       <span class="home-plugin-flow-num">2</span>
       <div>
-        <strong>プラグインファイルを配置</strong>
-        <div class="home-plugin-flow-desc">サブスクリプション交付パッケージのファイルを <code>$SUPER_ROOT/plugins/</code> にコピー（<code>security</code> 必須）</div>
+        <strong>プラグインを配置</strong>
+        <div class="home-plugin-flow-desc">サブスクリプション交付パッケージのファイルを <code>$SUPER_ROOT/plugins/</code> にコピー（<code>notify</code>、<code>isolation</code>）</div>
       </div>
     </div>
     <span class="home-plugin-flow-arrow" aria-hidden="true"></span>
@@ -30,20 +30,21 @@
       <span class="home-plugin-flow-num">3</span>
       <div>
         <strong>superd を再起動</strong>
-        <div class="home-plugin-flow-desc">起動時に鍵を検証し、<code>security</code> と <code>auth_secret</code> を要求 — コアバイナリの差し替えは不要</div>
+        <div class="home-plugin-flow-desc">起動時に鍵を検証し、許可されたプラグインを読み込みます — コアバイナリの差し替えは不要</div>
       </div>
     </div>
   </div>
   <div class="home-plugin-grid">
     <div class="home-plugin-card">
       <div class="home-plugin-card-head">
-<h3>セキュリティとガバナンス</h3>
-        <span class="home-plugin-file">plugins/security.so</span>
+        <h3>コア内蔵</h3>
+        <span class="home-plugin-file">superd</span>
       </div>
       <ul class="home-plugin-caps">
-        <li>マルチユーザー Access Tokens（API）</li>
+        <li>認証 — 管理シークレット、API トークン（<code>su_…</code>）、OIDC SSO（Signet 推奨）</li>
         <li>RBAC — admin / operator / viewer</li>
-        <li>不変の操作監査ログ</li>
+        <li>操作監査ログ — <code>logs/audit.log</code></li>
+        <li>組み込みダッシュボード — <code>notify</code> ロード時に通知ページを表示</li>
       </ul>
       <div class="home-plugin-links">
         <a href="/docs/02-essentials/authentication">認証</a>
@@ -53,7 +54,7 @@
     </div>
     <div class="home-plugin-card">
       <div class="home-plugin-card-head">
-<h3>イベント通知</h3>
+        <h3>イベント通知</h3>
         <span class="home-plugin-file">plugins/notify.so</span>
       </div>
       <ul class="home-plugin-caps">
@@ -68,7 +69,7 @@
     </div>
     <div class="home-plugin-card">
       <div class="home-plugin-card-head">
-<h3>リソース分離</h3>
+        <h3>リソース分離</h3>
         <span class="home-plugin-file">plugins/isolation.so</span>
       </div>
       <ul class="home-plugin-caps">
@@ -76,25 +77,11 @@
         <li>プロセス再起動なしで上限をホット更新</li>
         <li>CLI <code>--cpu</code> / <code>--memory</code> の強制</li>
       </ul>
-      <p class="home-plugin-linux-note"><span aria-hidden="true">🐧</span> <strong>Linux のみ</strong> — macOS / Windows / FreeBSD では利用不可。</p>
+      <p class="home-plugin-linux-note"><span aria-hidden="true">🐧</span> <strong>Linux のみ</strong> — cgroup 分離は macOS・Windows・FreeBSD では利用できません。</p>
       <div class="home-plugin-links">
         <a href="/docs/05-advanced-management/resource-isolation">リソース分離</a>
       </div>
     </div>
-    <div class="home-plugin-card">
-      <div class="home-plugin-card-head">
-<h3>Web ダッシュボード</h3>
-        <span class="home-plugin-file">plugins/ui.so</span>
-      </div>
-      <ul class="home-plugin-caps">
-        <li>OSS 組み込みシェル上の Pro 拡張</li>
-        <li>Access Tokens UI、通知設定、プロセス hot-reload</li>
-        <li>対応プラグインがロードされたときだけナビを表示</li>
-      </ul>
-      <div class="home-plugin-links">
-        <a href="/docs/02-essentials/web-ui">Dashboard</a>
-      </div>
-    </div>
   </div>
-  <p class="home-premium-footnote">1つのサブスクリプションで公式プラグインすべて（security、ui Pro 拡張、通知、Linux isolation）。無料トライアルと OSS 支援は <a href="/go/pro/">Get Super Pro</a>。<a href="/docs/07-editions/feature-matrix">機能マトリクス</a>で OSS との比較を参照。</p>
+  <p class="home-premium-footnote">1つのサブスクリプションで公式プラグイン（通知と Linux isolation）が利用可能。無料トライアルと OSS 支援は <a href="/go/pro/">Get Super Pro</a>。<a href="/docs/07-editions/feature-matrix">機能マトリクス</a>で OSS との比較を参照。</p>
 </section>

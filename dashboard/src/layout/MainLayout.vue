@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { RouterView, RouterLink, useRoute, useRouter } from 'vue-router';
 import {
+  Bell,
   Boxes,
   History,
   Layers,
@@ -22,7 +23,6 @@ import { useDark, useToggle, useWindowSize } from '@vueuse/core';
 import UiButton from '@/components/ui/UiButton.vue';
 import UiDialog from '@/components/ui/UiDialog.vue';
 import NavbarRight from '@extensions/NavbarRight.vue';
-import Slot from '@/slots/Slot.vue';
 import { getSuperConfig } from '@/lib/superConfig';
 
 const store = useProgramStore();
@@ -97,19 +97,7 @@ const mainNav = [
 const settingsNav = computed(() => {
   // License lives in the user menu (NavbarRight) — one entry, not two.
   if (!authStore.isAdmin) return [];
-  // Licensed: the security plugin owns auth (SSO) and serves the same token
-  // paths, so only the shared token page applies. The pro UI injects no
-  // second "Tokens" item — this page is the token surface in both modes.
-  if (caps.security) {
-    return [
-      {
-        to: '/settings/tokens',
-        label: 'API Tokens',
-        icon: KeyRound,
-      },
-    ];
-  }
-  return [
+  const items = [
     {
       to: '/settings/sso',
       label: 'SSO',
@@ -126,6 +114,16 @@ const settingsNav = computed(() => {
       icon: ImageIcon,
     },
   ];
+  // Notify settings ship with the shell; the page only appears while the
+  // `notify` plugin is loaded (same gate as the route guard).
+  if (caps.notify) {
+    items.splice(1, 0, {
+      to: '/settings/notify',
+      label: 'Notifications',
+      icon: Bell,
+    });
+  }
+  return items;
 });
 
 const TITLES: Record<string, string> = {
@@ -137,6 +135,7 @@ const TITLES: Record<string, string> = {
   '/license': 'License',
   '/settings/sso': 'SSO',
   '/settings/tokens': 'API Tokens',
+  '/settings/notify': 'Notifications',
   '/settings/branding': 'Branding',
   '/programs/new': 'New Program',
 };
@@ -157,7 +156,6 @@ function navItemActive(target: string, isActive: boolean, isExactActive: boolean
   return isActive || route.path === target || route.path.startsWith(`${target}/`);
 }
 
-/** Kept for the `nav.manage` / `nav.mobile` slot contract (plugins call it). */
 function closeNav() {
   mobileOpen.value = false;
 }
@@ -255,8 +253,7 @@ onMounted(() => {
         </RouterLink>
 
         <div class="mt-6">
-          <!-- Label only when the group has its own items; plugin slot items
-               (nav.manage / nav.mobile) still render below the divider. -->
+          <!-- Label only when the group has its own items. -->
           <p
             v-if="!effectiveCollapsed && settingsNav.length"
             class="type-eyebrow mb-2.5 px-2.5 text-muted-foreground"
@@ -289,18 +286,6 @@ onMounted(() => {
               </a>
             </RouterLink>
 
-            <!-- STABLE: nav.manage — plugins need navigate/close/routePath. Do not change :context without tests/slots.spec.ts review. -->
-            <Slot
-              v-if="!isNarrow"
-              name="nav.manage"
-              :context="{ navigate: navigateTo, close: closeNav, routePath: route.path }"
-            />
-            <!-- STABLE: nav.mobile — plugins need navigate/close. Do not change :context without tests/slots.spec.ts review. -->
-            <Slot
-              v-else
-              name="nav.mobile"
-              :context="{ navigate: navigateTo, close: closeNav }"
-            />
           </div>
         </div>
       </nav>

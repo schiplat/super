@@ -44,7 +44,6 @@ pub enum AuthMode {
     #[default]
     None,
     Secret,
-    Plugin,
     Sso,
 }
 

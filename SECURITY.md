@@ -19,17 +19,15 @@ We aim to acknowledge reports within **72 hours** and will coordinate disclosure
 
 ## OSS security model
 
-The Community Edition (`superd`) ships an **embedded Dashboard** and optional **single-admin Bearer auth** (no plugins required).
+`superd` ships an **embedded Dashboard** and **built-in authentication** — one gate shared by OSS and licensed installs: admin `auth_secret`, named API tokens (`su_…`, viewer/operator/admin), OIDC SSO (Signet recommended), and the operation audit log (`logs/audit.log`).
 
 | Bind | Default | Auth |
 | :--- | :--- | :--- |
-| Loopback (`127.0.0.1` / `::1`) | API open (local CLI / scripts) | Set `auth_secret` in `conf/super.toml` to require the admin Bearer |
-| Non-loopback | Auth **required** | Must set `auth_secret` (or load `security`); otherwise `superd` refuses to start |
-| Licensed + `security` plugin | Auth **required** | Multi-user Access Tokens / RBAC; core auth stays off (one gate) |
+| Loopback (`127.0.0.1` / `::1`) | API open (local CLI / scripts) | Set `auth_secret` in `conf/super.toml` or enable SSO to require authentication |
+| Non-loopback | Auth **required** | Must set `auth_secret` or enable SSO; otherwise `superd` refuses to start |
+| Licensed (valid `[license].key`) | Same gate as OSS | Same core auth — a license only authorizes optional plugins (`notify`, `isolation`) |
 
-Prefer loopback on the host, a reverse proxy with TLS, or a licensed `security` deployment for shared / public networks.
-
-**Licensed deployments must load the bundled `security` plugin** (and set `auth_secret`) or `superd` refuses startup. See [Authentication](https://super.docs.sconts.com/docs/02-essentials/authentication/).
+Prefer loopback on the host, a reverse proxy with TLS, or authentication (`auth_secret` / SSO) for shared / public networks. See [Authentication](https://super.docs.sconts.com/docs/02-essentials/authentication/).
 
 ### Built-in safeguards (OSS)
 
@@ -37,7 +35,7 @@ Super applies defensive defaults even when no plugins are loaded:
 
 | Safeguard | Behaviour |
 | :--- | :--- |
-| **Bind / auth policy** | Non-loopback requires `auth_secret` (or `security` when licensed); loopback open unless `auth_secret` is set |
+| **Bind / auth policy** | Non-loopback requires `auth_secret` or OIDC SSO; loopback open unless `auth_secret` is set |
 | **Log path confinement** | Custom program log paths must stay under `storage.log_dir` |
 | **OTA fetch policy** | Remote artifact URLs must use HTTPS; link-local / metadata targets blocked |
 | **Health probes** | HTTP(S) URLs only for outbound health checks |

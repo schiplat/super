@@ -108,11 +108,11 @@ central access lifecycle, and a shared operator portal — while each host still
 runs a lean local `superd`.
 
 Single-host subscription plugins remain a separate tier from hub/enterprise
-multi-node features: **`security` is required** for licensed startup; **`notify`**,
-**`isolation`**, and **`ui`** are optional grants (`ui` adds Pro Dashboard
-extensions — Tokens, Notification Settings, hot-reload — on top of the OSS
-shell). Hub UI stays a later direction; the OSS single-host Dashboard already
-ships without any of these plugins.
+multi-node features: **`notify`** and **`isolation`** are the licensed plugins.
+Authentication (`auth_secret` / `su_…` tokens / OIDC SSO), RBAC, the operation
+audit log, and the Dashboard (including Notify settings pages and Hot Reload)
+are built into OSS `superd` in every edition; retired grants (`security`, `ui`)
+are no-ops. Hub UI stays a later direction.
 
 Principles: the local daemon stays authoritative for process lifecycle; the hub
 coordinates and delivers policy/artifacts; OSS remains useful offline; public
@@ -123,10 +123,10 @@ docs stay at product level (no signing-key / issuance internals). Packaging
 
 **Status:** deferred; no near-term schedule.
 
-Licensed `security` already writes an operation audit log on disk. There is no
-Dashboard page to browse it. If built later, it stays behind the `security`
-capability (OSS must not show an empty stub). Until then, operators use the log
-files / CLI.
+The core already writes an operation audit log to `logs/audit.log` in every
+edition. There is no Dashboard page to browse it yet. If built later, it is a
+core page gated by role (OSS must not show an empty stub). Until then,
+operators use the log files / CLI.
 
 ## P2 — Credential-channel env injection (opt-in)
 

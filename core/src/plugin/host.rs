@@ -1,5 +1,4 @@
 use crate::plugin::loader::{PluginRuntime, load_authorized_plugins};
-use anyhow::Context;
 use common::config::resolve_license_key;
 use common::license::{
     LicenseClaims, LicenseExpiryStatus, check_superd_version, license_help_footer,
@@ -8,6 +7,12 @@ use common::license::{
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use tracing::{error, info, warn};
+
+/// Plugin IDs that were once shipped as separate plugins and are now built into
+/// `superd` (auth in core, dashboard/notify pages in the OSS shell). Old
+/// licenses may still carry these grants; the host treats them as no-ops —
+/// no warning, no startup failure, no file required on disk.
+pub const RETIRED_PLUGIN_IDS: &[&str] = &["security", "ui"];
 
 const LICENSE_BANNER: &str = "\
 ======================================================================\n\
@@ -175,13 +180,17 @@ impl PluginHost {
                     installed_plugins.iter().map(String::as_str).collect();
 
                 for id in &installed_plugins {
-                    if !licensed_set.contains(id.as_str()) {
+                    if !licensed_set.contains(id.as_str())
+                        && !RETIRED_PLUGIN_IDS.contains(&id.as_str())
+                    {
                         warn!("Plugin '{}' present but not licensed; skipped.", id);
                     }
                 }
 
                 for id in &claims.grants {
-                    if !installed_set.contains(id.as_str()) {
+                    if !installed_set.contains(id.as_str())
+                        && !RETIRED_PLUGIN_IDS.contains(&id.as_str())
+                    {
                         warn!(
                             "Plugin '{}' licensed but not installed; feature unavailable.",
                             id
@@ -218,65 +227,6 @@ impl PluginHost {
     pub fn has_loaded_plugins(&self) -> bool {
         !self.loaded_plugins.is_empty()
     }
-}
-
-/// Licensed mode requires the bundled `security` plugin and a configured root secret.
-pub fn validate_licensed_security(
-    mode: RunMode,
-    claims: Option<&LicenseClaims>,
-    loaded_plugins: &[String],
-    installed_plugins: &[String],
-    plugins_dir: &Path,
-) -> anyhow::Result<()> {
-    if mode != RunMode::Licensed {
-        return Ok(());
-    }
-
-    let claims = claims.context("licensed mode requires license claims")?;
-
-    if !claims.grants.iter().any(|p| p == "security") {
-        anyhow::bail!(
-            "Licensed deployment requires the security plugin in your subscription key. \
-             Re-issue or renew your license — security is included with every subscription."
-        );
-    }
-
-    if !loaded_plugins.iter().any(|p| p == "security") {
-        if installed_plugins.iter().any(|p| p == "security") {
-            anyhow::bail!(
-                "security plugin is present under {} but failed to load. \
-                 Check superd logs for dlopen errors.",
-                plugins_dir.display()
-            );
-        }
-        anyhow::bail!(
-            "Licensed deployment requires security.so (or security.dylib) under {}. \
-             The security plugin is included with every subscription.",
-            plugins_dir.display()
-        );
-    }
-
-    Ok(())
-}
-
-/// Require `auth_secret` once the security plugin is loaded for a licensed deployment.
-pub fn validate_licensed_auth_secret(
-    mode: RunMode,
-    loaded_plugins: &[String],
-    auth_secret: Option<&str>,
-) -> anyhow::Result<()> {
-    if mode != RunMode::Licensed {
-        return Ok(());
-    }
-    if !loaded_plugins.iter().any(|p| p == "security") {
-        return Ok(());
-    }
-    if auth_secret.is_some_and(|s| !s.trim().is_empty()) {
-        return Ok(());
-    }
-    anyhow::bail!(
-        "Licensed deployment requires [server].auth_secret in conf/super.toml for the security plugin."
-    );
 }
 
 /// Refuse startup when license verification failed but strict or licensed intent applies.

@@ -1,4 +1,4 @@
-//! Core `/api/v1/auth/*` routes (OSS only; the security plugin overrides).
+//! Core `/api/v1/auth/*` routes — the single auth implementation for OSS and licensed mode.
 
 use axum::{
     Json, Router,
@@ -35,6 +35,14 @@ fn server_error() -> Response {
 fn bad_request(message: &str) -> Response {
     (
         StatusCode::BAD_REQUEST,
+        Json(json!({ "status": "error", "message": message })),
+    )
+        .into_response()
+}
+
+fn forbidden(message: &str) -> Response {
+    (
+        StatusCode::FORBIDDEN,
         Json(json!({ "status": "error", "message": message })),
     )
         .into_response()
@@ -83,6 +91,8 @@ pub fn auth_routes(state: AuthState) -> Router {
         .route("/api/v1/auth/me", get(me))
         .route("/api/v1/auth/tokens", get(list_tokens).post(create_token))
         .route("/api/v1/auth/tokens/{id}", delete(revoke_token))
+        .route("/api/v1/auth/tokens/{id}/renew", post(renew_token))
+        .route("/api/v1/auth/secret/disable", post(disable_auth_secret))
         .merge(super::sso::routes::sso_routes())
         .with_state(state)
 }
@@ -90,7 +100,7 @@ pub fn auth_routes(state: AuthState) -> Router {
 // ------------------------------------------------------------------ api tokens
 
 /// Named API tokens (`super token list/create/revoke`, CI credentials).
-/// The same paths exist in licensed mode, served by the security plugin.
+/// Served identically in OSS and licensed mode.
 /// The list is a bare array: the CLI deserializes `Vec<AuthTokenInfo>`.
 async fn list_tokens(State(state): State<AuthState>) -> Response {
     let Some(sso) = state.sso() else {
@@ -247,4 +257,106 @@ async fn revoke_token(
             server_error()
         }
     }
+}
+
+/// Rotate a token's secret in place: same id/name/role/expiry, the old secret
+/// stops working immediately. Admins may renew any token; other roles only
+/// their own (`token_id` is the token row id for API-token sessions).
+async fn renew_token(
+    State(state): State<AuthState>,
+    Extension(user): Extension<UserContext>,
+    Path(id): Path<String>,
+) -> Response {
+    let Some(sso) = state.sso() else {
+        return not_found();
+    };
+    if id.is_empty() {
+        return bad_request("missing token id");
+    }
+    if !user.role.is_admin() && user.token_id != id {
+        return forbidden("can only renew your own token");
+    }
+    let token = format!("su_{}", super::sso::pkce::random_token());
+    let token_sha256 = super::sso::pkce::token_hash(&token);
+    let token_prefix = format!("{}…", token.chars().take(10).collect::<String>());
+    let now = now_secs();
+    match sso
+        .store()
+        .renew_api_token(&id, &token_sha256, &token_prefix, now)
+        .await
+    {
+        Ok(Some(row)) => {
+            let _ = sso
+                .store()
+                .audit(AuditEvent {
+                    kind: "token_renewed",
+                    sub: None,
+                    email: None,
+                    ip: None,
+                    ua: None,
+                    detail: Some(&format!("{id} renewed by {}", user.name)),
+                })
+                .await;
+            let role = match row.role.as_str() {
+                "admin" => common::UserRole::Admin,
+                "operator" => common::UserRole::Operator,
+                _ => common::UserRole::Viewer,
+            };
+            (
+                StatusCode::OK,
+                Json(common::CreateTokenResponse {
+                    token,
+                    record: common::AuthTokenInfo {
+                        id: row.id,
+                        name: row.name,
+                        token_prefix: row.token_prefix,
+                        role,
+                        created_at: row.created_at,
+                        last_used_at: row.last_used_at,
+                        expires_at: row.expires_at,
+                    },
+                }),
+            )
+                .into_response()
+        }
+        Ok(None) => not_found(),
+        Err(e) => {
+            tracing::error!(error = %e, "cannot renew api token");
+            server_error()
+        }
+    }
+}
+
+/// `POST /api/v1/auth/secret/disable` — retire config `auth_secret` login once
+/// at least one active Admin API token exists. Auto re-enabled when no active
+/// Admin token remains (see `AuthState::secret_login_allowed`).
+async fn disable_auth_secret(
+    State(state): State<AuthState>,
+    Extension(user): Extension<UserContext>,
+) -> Response {
+    let Some(sso) = state.sso() else {
+        return not_found();
+    };
+    if !user.role.is_admin() {
+        return forbidden("admin role required");
+    }
+    if !sso.store().has_active_admin_token().await.unwrap_or(false) {
+        return bad_request("create at least one Admin Access Token before disabling auth_secret");
+    }
+    if let Err(e) = sso.store().set_auth_secret_disabled(true).await {
+        tracing::error!(error = %e, "cannot disable auth_secret");
+        return server_error();
+    }
+    let _ = sso
+        .store()
+        .audit(AuditEvent {
+            kind: "auth_secret_disabled",
+            sub: None,
+            email: None,
+            ip: None,
+            ua: None,
+            detail: Some(&format!("disabled by {}", user.name)),
+        })
+        .await;
+    (StatusCode::OK, Json(json!({ "status": "ok" }))).into_response()
 }

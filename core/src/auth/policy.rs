@@ -6,8 +6,8 @@
 //!
 //! The policy is deliberately coarse and centralized: read-only requests need
 //! any session, mutations need Operator, and the few destructive/admin
-//! endpoints need Admin. Fine-grained rules (per program, per action) are the
-//! commercial plugin's job; this is the OSS floor.
+//! endpoints need Admin. Fine-grained rules (per program, per action) are
+//! intentionally out of scope for the core floor.
 
 use axum::http::Method;
 use common::UserRole;
@@ -33,11 +33,21 @@ pub fn required_role(method: &Method, path: &str) -> UserRole {
     if path == "/api/v1/auth/oidc/cli/approve" {
         return UserRole::Viewer;
     }
+    // Self-service token renew: any role may renew their own token (the handler
+    // enforces ownership); Admin may renew any token. Revoke stays Admin-only.
+    if *method == Method::POST
+        && path.starts_with("/api/v1/auth/tokens/")
+        && path.ends_with("/renew")
+    {
+        return UserRole::Viewer;
+    }
     if path.starts_with("/api/v1/auth/oidc/")
         // Token management is admin-only: a lower-privileged token must
         // neither enumerate nor mint credentials (buz denies its identity
         // plane to API tokens for the same reason).
         || path.starts_with("/api/v1/auth/tokens")
+        // Retiring the static break-glass secret changes who can sign in.
+        || path.starts_with("/api/v1/auth/secret/")
         // Branding writes change what every operator sees.
         || path.starts_with("/api/v1/branding")
         || path == "/api/v1/system/shutdown"
