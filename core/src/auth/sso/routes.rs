@@ -57,6 +57,56 @@ fn is_token_reject(error: &OidcError) -> bool {
     matches!(error, OidcError::InvalidToken(_) | OidcError::UnknownKid(_))
 }
 
+/// Record a failed sign-in attempt (`auth.login_failure`) in `auth.db` and
+/// the audit stream. `count` feeds the per-IP `failed_login_threshold` alert:
+/// genuine flow/credential failures count; provider or server errors are
+/// recorded for audit without locking the client out.
+async fn audit_login_failure(
+    sso: &SsoRuntime,
+    ip: Option<&str>,
+    ua: Option<&str>,
+    detail: &str,
+    count: bool,
+) {
+    let _ = sso
+        .store()
+        .audit(AuditEvent {
+            kind: "login_failure",
+            sub: None,
+            email: None,
+            ip,
+            ua,
+            detail: Some(detail),
+        })
+        .await;
+    if count {
+        crate::auth::alerts::record_failed_auth(ip);
+    }
+}
+
+/// Record a role-rule rejection (`auth.login_denied`) for any SSO sign-in
+/// path (browser callback, exchange, CLI device code).
+async fn audit_login_denied(
+    sso: &SsoRuntime,
+    sub: Option<&str>,
+    email: Option<&str>,
+    ip: Option<&str>,
+    ua: Option<&str>,
+    reason: &str,
+) {
+    let _ = sso
+        .store()
+        .audit(AuditEvent {
+            kind: "login_denied",
+            sub,
+            email,
+            ip,
+            ua,
+            detail: Some(reason),
+        })
+        .await;
+}
+
 pub fn sso_routes() -> Router<AuthState> {
     Router::new()
         .route("/api/v1/auth/oidc/login", get(login))
@@ -103,9 +153,12 @@ async fn login(
     let Some(config) = sso.config().filter(|config| config.enabled) else {
         return not_found();
     };
-    if let Some(ip) = peer_ip(&peer)
-        && !rate_limit::allow(ip, Bucket::Login)
+    let ip_addr = peer_ip(&peer);
+    let ip = ip_addr.map(|ip| ip.to_string());
+    if let Some(addr) = ip_addr
+        && !rate_limit::allow(addr, Bucket::Login)
     {
+        audit_login_failure(sso, ip.as_deref(), None, "rate-limited", true).await;
         return too_many_requests();
     }
 
@@ -114,6 +167,7 @@ async fn login(
         Err(e) => {
             tracing::error!(error = %e, "cannot start SSO login");
             note_provider_error(sso, &e);
+            audit_login_failure(sso, ip.as_deref(), None, "server", false).await;
             return redirect_auth_error("server");
         }
     };
@@ -137,6 +191,7 @@ async fn login(
         .await
     {
         tracing::error!(error = %e, "cannot store pending SSO authorization");
+        audit_login_failure(sso, ip.as_deref(), None, "server", false).await;
         return redirect_auth_error("server");
     }
 
@@ -151,7 +206,9 @@ async fn login(
         Err(e) => {
             tracing::warn!(error = %e, "cannot build the authorization URL");
             note_provider_error(sso, &e);
-            redirect_auth_error(e.kind())
+            let kind = e.kind();
+            audit_login_failure(sso, ip.as_deref(), None, kind, false).await;
+            redirect_auth_error(kind)
         }
     }
 }
@@ -179,9 +236,23 @@ async fn callback(
     let Some(config) = sso.config().filter(|config| config.enabled) else {
         return not_found();
     };
-    if let Some(ip) = peer_ip(&peer)
-        && !rate_limit::allow(ip, Bucket::Callback)
+    let ip_addr = peer_ip(&peer);
+    let ip = ip_addr.map(|ip| ip.to_string());
+    let user_agent = headers
+        .get(header::USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
+    if let Some(addr) = ip_addr
+        && !rate_limit::allow(addr, Bucket::Callback)
     {
+        audit_login_failure(
+            sso,
+            ip.as_deref(),
+            user_agent.as_deref(),
+            "rate-limited",
+            true,
+        )
+        .await;
         return too_many_requests();
     }
 
@@ -191,24 +262,67 @@ async fn callback(
             description = ?query.error_description,
             "IdP returned an authorization error"
         );
+        audit_login_failure(
+            sso,
+            ip.as_deref(),
+            user_agent.as_deref(),
+            "provider-error",
+            false,
+        )
+        .await;
         return redirect_auth_error("provider-error");
     }
     let Some(state_token) = query.state.as_deref() else {
+        audit_login_failure(
+            sso,
+            ip.as_deref(),
+            user_agent.as_deref(),
+            "invalid-state",
+            true,
+        )
+        .await;
         return redirect_auth_error("invalid-state");
     };
     let Some(code) = query.code.as_deref() else {
+        audit_login_failure(
+            sso,
+            ip.as_deref(),
+            user_agent.as_deref(),
+            "invalid-state",
+            true,
+        )
+        .await;
         return redirect_auth_error("invalid-state");
     };
 
     let pending = match sso.store().take_pending(state_token).await {
         Ok(Some(pending)) => pending,
-        Ok(None) => return redirect_auth_error("invalid-state"),
+        Ok(None) => {
+            audit_login_failure(
+                sso,
+                ip.as_deref(),
+                user_agent.as_deref(),
+                "invalid-state",
+                true,
+            )
+            .await;
+            return redirect_auth_error("invalid-state");
+        }
         Err(e) => {
             tracing::error!(error = %e, "cannot read pending SSO authorization");
+            audit_login_failure(sso, ip.as_deref(), user_agent.as_deref(), "server", false).await;
             return redirect_auth_error("server");
         }
     };
     if pending.expires_at <= now_secs() {
+        audit_login_failure(
+            sso,
+            ip.as_deref(),
+            user_agent.as_deref(),
+            "invalid-state",
+            true,
+        )
+        .await;
         return redirect_auth_error("invalid-state");
     }
 
@@ -217,6 +331,7 @@ async fn callback(
         Err(e) => {
             tracing::error!(error = %e, "cannot complete SSO login");
             note_provider_error(sso, &e);
+            audit_login_failure(sso, ip.as_deref(), user_agent.as_deref(), "server", false).await;
             return redirect_auth_error("server");
         }
     };
@@ -228,11 +343,22 @@ async fn callback(
         Err(e) => {
             tracing::warn!(error = %e, "SSO code exchange failed");
             note_provider_error(sso, &e);
-            return redirect_auth_error(e.kind());
+            let kind = e.kind();
+            let count = !matches!(kind, "server" | "provider-unreachable");
+            audit_login_failure(sso, ip.as_deref(), user_agent.as_deref(), kind, count).await;
+            return redirect_auth_error(kind);
         }
     };
     let Some(id_token) = token.id_token.as_deref() else {
         tracing::warn!("token endpoint returned no id_token");
+        audit_login_failure(
+            sso,
+            ip.as_deref(),
+            user_agent.as_deref(),
+            "invalid-token",
+            true,
+        )
+        .await;
         return redirect_auth_error("invalid-token");
     };
     let identity = match client.verify_id_token(id_token, &pending.nonce).await {
@@ -242,15 +368,12 @@ async fn callback(
             if !is_token_reject(&e) {
                 note_provider_error(sso, &e);
             }
-            return redirect_auth_error(e.kind());
+            let kind = e.kind();
+            let count = !matches!(kind, "server" | "provider-unreachable");
+            audit_login_failure(sso, ip.as_deref(), user_agent.as_deref(), kind, count).await;
+            return redirect_auth_error(kind);
         }
     };
-
-    let ip = peer_ip(&peer).map(|ip| ip.to_string());
-    let user_agent = headers
-        .get(header::USER_AGENT)
-        .and_then(|v| v.to_str().ok())
-        .map(str::to_string);
 
     let claims = IdentityClaims {
         sub: &identity.sub,
@@ -261,17 +384,15 @@ async fn callback(
     let (rule_index, role) = match resolve_role_checked(&config.role_rules, &claims) {
         Ok(found) => found,
         Err(reason) => {
-            let _ = sso
-                .store()
-                .audit(AuditEvent {
-                    kind: "login_denied",
-                    sub: Some(&identity.sub),
-                    email: identity.email.as_deref(),
-                    ip: ip.as_deref(),
-                    ua: user_agent.as_deref(),
-                    detail: Some(reason.as_str()),
-                })
-                .await;
+            audit_login_denied(
+                sso,
+                Some(&identity.sub),
+                identity.email.as_deref(),
+                ip.as_deref(),
+                user_agent.as_deref(),
+                reason.as_str(),
+            )
+            .await;
             return redirect_auth_error("denied");
         }
     };
@@ -301,6 +422,7 @@ async fn callback(
         .await
     {
         tracing::error!(error = %e, "cannot create SSO session");
+        audit_login_failure(sso, ip.as_deref(), user_agent.as_deref(), "server", false).await;
         return redirect_auth_error("server");
     }
 
@@ -342,13 +464,35 @@ async fn exchange(State(state): State<AuthState>, headers: HeaderMap, peer: Peer
     let Some(config) = sso.config().filter(|config| config.enabled) else {
         return not_found();
     };
-    if let Some(ip) = peer_ip(&peer)
-        && !rate_limit::allow(ip, Bucket::Exchange)
+    let ip_addr = peer_ip(&peer);
+    let ip = ip_addr.map(|ip| ip.to_string());
+    let user_agent = headers
+        .get(header::USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
+    if let Some(addr) = ip_addr
+        && !rate_limit::allow(addr, Bucket::Exchange)
     {
+        audit_login_failure(
+            sso,
+            ip.as_deref(),
+            user_agent.as_deref(),
+            "rate-limited",
+            true,
+        )
+        .await;
         return too_many_requests();
     }
 
     let Some(token) = cookie_token(&headers) else {
+        audit_login_failure(
+            sso,
+            ip.as_deref(),
+            user_agent.as_deref(),
+            "invalid-exchange",
+            true,
+        )
+        .await;
         return unauthorized();
     };
     let token_sha256 = super::pkce::token_hash(&token);
@@ -356,21 +500,51 @@ async fn exchange(State(state): State<AuthState>, headers: HeaderMap, peer: Peer
 
     match sso.store().mark_exchange_used(&token_sha256, now).await {
         Ok(true) => {}
-        Ok(false) => return unauthorized(),
+        Ok(false) => {
+            audit_login_failure(
+                sso,
+                ip.as_deref(),
+                user_agent.as_deref(),
+                "invalid-exchange",
+                true,
+            )
+            .await;
+            return unauthorized();
+        }
         Err(e) => {
             tracing::error!(error = %e, "cannot consume the exchange ticket");
+            audit_login_failure(sso, ip.as_deref(), user_agent.as_deref(), "server", false).await;
             return server_error();
         }
     }
     let row = match sso.store().find_session_by_token_hash(&token_sha256).await {
         Ok(Some(row)) => row,
-        Ok(None) => return unauthorized(),
+        Ok(None) => {
+            audit_login_failure(
+                sso,
+                ip.as_deref(),
+                user_agent.as_deref(),
+                "invalid-exchange",
+                true,
+            )
+            .await;
+            return unauthorized();
+        }
         Err(e) => {
             tracing::error!(error = %e, "cannot read the exchanged session");
+            audit_login_failure(sso, ip.as_deref(), user_agent.as_deref(), "server", false).await;
             return server_error();
         }
     };
     if row.created_at + EXCHANGE_WINDOW_SECS < now || row.revoked_at.is_some() {
+        audit_login_failure(
+            sso,
+            ip.as_deref(),
+            user_agent.as_deref(),
+            "invalid-exchange",
+            true,
+        )
+        .await;
         return unauthorized();
     }
 
@@ -383,7 +557,18 @@ async fn exchange(State(state): State<AuthState>, headers: HeaderMap, peer: Peer
     };
     let (_, role) = match resolve_role_checked(&config.role_rules, &claims) {
         Ok(found) => found,
-        Err(reason) => return forbidden(reason.as_str()),
+        Err(reason) => {
+            audit_login_denied(
+                sso,
+                Some(&row.sub),
+                row.email.as_deref(),
+                ip.as_deref(),
+                user_agent.as_deref(),
+                reason.as_str(),
+            )
+            .await;
+            return forbidden(reason.as_str());
+        }
     };
 
     let secure = config.public_base_url.starts_with("https://");
@@ -603,9 +788,12 @@ async fn cli_start(State(state): State<AuthState>, peer: Peer) -> Response {
     let Some(config) = sso.config().filter(|config| config.enabled) else {
         return not_found();
     };
-    if let Some(ip) = peer_ip(&peer)
-        && !rate_limit::allow(ip, Bucket::CliStart)
+    let ip_addr = peer_ip(&peer);
+    if let Some(addr) = ip_addr
+        && !rate_limit::allow(addr, Bucket::CliStart)
     {
+        let ip = addr.to_string();
+        audit_login_failure(sso, Some(&ip), None, "rate-limited", true).await;
         return too_many_requests();
     }
 
@@ -659,9 +847,12 @@ async fn cli_poll(
     let Some(config) = sso.config().filter(|config| config.enabled) else {
         return not_found();
     };
-    if let Some(ip) = peer_ip(&peer)
-        && !rate_limit::allow(ip, Bucket::CliPoll)
+    let ip_addr = peer_ip(&peer);
+    let client_ip = ip_addr.map(|ip| ip.to_string());
+    if let Some(addr) = ip_addr
+        && !rate_limit::allow(addr, Bucket::CliPoll)
     {
+        audit_login_failure(sso, client_ip.as_deref(), None, "rate-limited", true).await;
         return too_many_requests();
     }
 
@@ -713,14 +904,25 @@ async fn cli_poll(
     };
     let (_, role) = match resolve_role_checked(&config.role_rules, &claims) {
         Ok(found) => found,
-        Err(reason) => return forbidden(reason.as_str()),
+        Err(reason) => {
+            audit_login_denied(
+                sso,
+                Some(&sub),
+                row.email.as_deref(),
+                client_ip.as_deref(),
+                Some("super-cli"),
+                reason.as_str(),
+            )
+            .await;
+            return forbidden(reason.as_str());
+        }
     };
 
     let session_token = format!("su_{}", super::pkce::random_token());
     let now = now_secs();
     let expires_at = now + config.session_ttl_secs;
     let user_agent = Some("super-cli".to_string());
-    let ip = peer_ip(&peer).map(|ip| ip.to_string());
+    let ip = client_ip.clone();
     if let Err(e) = sso
         .store()
         .insert_session(&NewSession {

@@ -1159,6 +1159,73 @@ async fn api_tokens_honour_expiry() {
 /// provider reports `provider-unreachable` and flips `active`, and an
 /// explicit IdP refusal reports `provider-error`.
 #[tokio::test]
+async fn failed_sso_sign_in_is_audited_as_login_failure() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(AuthStore::open(&dir.path().join("auth.db")).await.unwrap());
+    store.put_secret("client-secret").await.unwrap();
+    store
+        .save_config(&config("http://127.0.0.1:9"), None)
+        .await
+        .unwrap();
+    let runtime = Arc::new(SsoRuntime::load(store.clone()).await.unwrap());
+    let state = AuthState::with_sso(None, Some(runtime.clone()), AuthGate::Sso, false, None);
+    let app = install_core_auth(Router::new(), state);
+
+    // IdP refused the authorization request.
+    let response = app
+        .clone()
+        .oneshot(get(
+            "/api/v1/auth/oidc/callback?error=access_denied&error_description=no",
+        ))
+        .await
+        .unwrap();
+    assert!(response.status().is_redirection());
+    assert_eq!(
+        header_string(&response, header::LOCATION),
+        "/login?auth_error=provider-error"
+    );
+
+    // Callback without a pending state (missing state / code).
+    let response = app
+        .clone()
+        .oneshot(get("/api/v1/auth/oidc/callback?code=code-1"))
+        .await
+        .unwrap();
+    assert_eq!(
+        header_string(&response, header::LOCATION),
+        "/login?auth_error=invalid-state"
+    );
+    let response = app
+        .clone()
+        .oneshot(get("/api/v1/auth/oidc/callback?code=code-1&state=bogus"))
+        .await
+        .unwrap();
+    assert_eq!(
+        header_string(&response, header::LOCATION),
+        "/login?auth_error=invalid-state"
+    );
+
+    let rows = store.list_audit(50, 0).await.unwrap();
+    let failures: Vec<_> = rows
+        .iter()
+        .filter(|row| row.kind == "login_failure")
+        .collect();
+    assert_eq!(failures.len(), 3, "{rows:?}");
+    assert!(
+        failures
+            .iter()
+            .any(|row| row.detail.as_deref() == Some("provider-error"))
+    );
+    assert_eq!(
+        failures
+            .iter()
+            .filter(|row| row.detail.as_deref() == Some("invalid-state"))
+            .count(),
+        2
+    );
+}
+
+#[tokio::test]
 async fn health_denied_identities_and_provider_outage_reporting() {
     let idp = MockServer::start().await;
     mount_discovery(&idp).await;

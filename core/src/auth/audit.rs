@@ -661,8 +661,11 @@ pub fn security_record(rec: &SecurityAudit<'_>) -> Value {
     Value::Object(obj)
 }
 
+/// Pre-handler security outcomes (`auth.failed` / `auth.denied` /
+/// `auth.throttled` / `auth.unavailable`) are critical like every other
+/// `auth.*` record: they wait for queue space and are fsynced.
 pub fn log_security(rec: SecurityAudit<'_>) {
-    emit(security_record(&rec), None);
+    emit_critical(security_record(&rec), None);
 }
 
 /// Mirror one `auth_events` row (`auth.db`) into the unified JSONL stream.
@@ -675,10 +678,10 @@ pub fn auth_event_record(
     ua: Option<&str>,
     detail: Option<&str>,
 ) -> Value {
-    let outcome = if kind == "login_denied" {
-        "denied"
-    } else {
-        "success"
+    let outcome = match kind {
+        "login_denied" => "denied",
+        "login_failure" => "failure",
+        _ => "success",
     };
     let mut obj = base_record(&format!("auth.{kind}"), outcome);
     if let Some(sub) = sub {
@@ -1034,6 +1037,18 @@ mod tests {
         let created = auth_event_record("token_created", None, None, None, None, Some("x"));
         assert_eq!(created["event"], "auth.token_created");
         assert_eq!(created["outcome"], "success");
+
+        let failed = auth_event_record(
+            "login_failure",
+            None,
+            None,
+            Some("10.0.0.3"),
+            None,
+            Some("invalid-state"),
+        );
+        assert_eq!(failed["event"], "auth.login_failure");
+        assert_eq!(failed["outcome"], "failure");
+        assert_eq!(failed["ip"], "10.0.0.3");
     }
 
     #[test]
