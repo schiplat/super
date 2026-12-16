@@ -88,6 +88,7 @@ onMounted(async () => {
 
 <template>
   <div class="space-y-6">
+    <h1 class="text-xl font-bold tracking-tight">Overview</h1>
     <!-- Status counters -->
     <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
       <button

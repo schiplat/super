@@ -3,22 +3,38 @@ import apiClient from '@/api/client';
 import { useAuthStore } from '@/stores/auth';
 import UiSwitch from '@/components/ui/UiSwitch.vue';
 import UiButton from '@/components/ui/UiButton.vue';
+import UiDialog from '@/components/ui/UiDialog.vue';
 import { alertDialog, confirmDialog } from '@/lib/app-dialog';
-import { ref, onMounted, onUnmounted, reactive, computed, inject, type Ref } from 'vue';
+import { ref, onMounted, onUnmounted, computed, inject, type Ref } from 'vue';
 import {
-  Bell, Plus, Trash2, Save, Send, Link, Shield, Tag,
-  ChevronDown, ChevronRight, ExternalLink,
+  Bell, Search, Send, Pencil, Trash2, ExternalLink,
+  Link as LinkIcon, Lock, Plus, Zap, Timer, Layers,
 } from 'lucide-vue-next';
 import {
   type NotificationConfig, type ChannelConfig, type NotifyStats,
   TRIGGER_OPTIONS, NOTIFICATION_TYPES,
 } from '@/types/notification';
 import { v4 as uuidv4 } from 'uuid';
-import type { NotifyHeaderAction } from './NotifyLayout.vue';
+import type { NotifyCounts, NotifyHeaderAction } from './NotifyLayout.vue';
 
 const authStore = useAuthStore();
 const canEdit = computed(() => authStore.canOperate);
 const headerAction = inject<Ref<NotifyHeaderAction>>('notifyHeaderAction');
+const counts = inject<NotifyCounts | null>('notifyCounts', null);
+
+const EVENT_OPTIONS = TRIGGER_OPTIONS.filter(t => t.value !== '*');
+
+const DEFAULT_COOLDOWN_SECS = 60;
+const DEFAULT_WINDOW_SECS = 30;
+const DEFAULT_MAX_EVENTS = 10;
+
+const PLATFORM_DOTS: Record<string, string> = {
+  slack: '#611f69',
+  dingtalk: '#1677ff',
+  feishu: '#3370ff',
+  wecom: '#07c160',
+  teams: '#6264a7',
+};
 
 function getTypeInfo(type: string) {
   const normalized = type === 'lark' || type === 'feishu' ? 'feishu'
@@ -28,108 +44,20 @@ function getTypeInfo(type: string) {
   return NOTIFICATION_TYPES.find(t => t.value === normalized) || NOTIFICATION_TYPES[0];
 }
 
-function updateChannelType(ch: ChannelConfig, newType: string) {
-  const info = NOTIFICATION_TYPES.find(t => t.value === newType);
-  if (info) {
-    ch.type = info.value;
-  }
+function platformDot(type: string): string {
+  return PLATFORM_DOTS[getTypeInfo(type).value] || 'hsl(var(--primary))';
 }
 
-/** Defaults from docs (storm-suppression examples). */
-const DEFAULT_COOLDOWN_SECS = 60;
-const DEFAULT_WINDOW_SECS = 30;
-const DEFAULT_MAX_EVENTS = 10;
-
-const loading = ref(false);
-const savingId = ref<string | null>(null);
-const testingId = ref<string | null>(null);
-const expandedId = ref<string | null>(null);
-
-const config = ref<NotificationConfig>({ channels: [], inhibition_rules: [] });
-const stats = ref<NotifyStats>({ success: 0, failed: 0, suppressed: 0, snapshots: [], channels: {} });
-const headersMap = reactive(new Map<string, { key: string; value: string }[]>());
-
-function channelStat(chId: string): { success: number; failed: number; suppressed: number; aggregated: number } {
-  return stats.value.channels?.[chId] ?? { success: 0, failed: 0, suppressed: 0, aggregated: 0 };
+function eventLabel(value: string): string {
+  return TRIGGER_OPTIONS.find(o => o.value === value)?.label ?? value;
 }
 
-onMounted(async () => {
-  if (headerAction) {
-    headerAction.value = canEdit.value
-      ? { label: 'Add Webhook', onClick: addChannel }
-      : null;
-  }
-  loading.value = true;
-  try {
-    const [cfgRes, statsRes] = await Promise.all([
-      apiClient.get<NotificationConfig>('/api/v1/system/notify'),
-      apiClient.get<NotifyStats>('/api/v1/system/notify/stats').catch(() => ({
-        data: { success: 0, failed: 0, suppressed: 0, aggregated: 0, snapshots: [], channels: {} } as NotifyStats,
-      })),
-    ]);
-    config.value = cfgRes.data;
-    stats.value = statsRes.data;
-    config.value.channels.forEach(ch => {
-      ch.type = getTypeInfo(ch.type).value;
-      ensureStrategyDefaults(ch);
-      initHeaders(ch);
-    });
-  } catch (e) {
-    console.error(e);
-    await alertDialog('Failed to load notification config', {
-      title: 'Load failed',
-      variant: 'destructive',
-    });
-  } finally {
-    loading.value = false;
-  }
-});
-
-onUnmounted(() => {
-  if (headerAction) headerAction.value = null;
-});
-
-function initHeaders(ch: ChannelConfig) {
-  const headersObj = ch.config.headers || {};
-  const arr = Object.entries(headersObj).map(([k, v]) => ({ key: k, value: v }));
-  if (arr.length === 0) arr.push({ key: '', value: '' });
-  headersMap.set(ch.id, arr);
-}
-
-async function validateChannel(ch: ChannelConfig): Promise<boolean> {
-  if (!ch.name || !ch.name.trim()) {
-    await alertDialog(`Channel "${ch.id.slice(0, 8)}...": Name is required.`, {
-      title: 'Validation',
-    });
-    return false;
-  }
-  if (!ch.config.url || !ch.config.url.trim()) {
-    await alertDialog(`Channel "${ch.name}": Webhook URL is required.`, {
-      title: 'Validation',
-    });
-    return false;
-  }
-  const url = ch.config.url.trim().toLowerCase();
-  if (!url.startsWith('http://') && !url.startsWith('https://')) {
-    await alertDialog(`Channel "${ch.name}": URL must start with http:// or https://`, {
-      title: 'Validation',
-    });
-    return false;
-  }
-  return true;
-}
-
-function syncHeadersToChannel(ch: ChannelConfig) {
-  const arr = headersMap.get(ch.id) || [];
-  const obj: Record<string, string> = {};
-  arr.forEach(item => {
-    if (item.key.trim()) obj[item.key.trim()] = item.value.trim();
-  });
-  ch.config.headers = obj;
-}
-
-function toggleExpand(id: string) {
-  expandedId.value = expandedId.value === id ? null : id;
+function shortEventLabel(value: string): string {
+  return eventLabel(value)
+    .replace(/^Process /, '')
+    .replace(/^System /, '')
+    .replace(' / Crash', '')
+    .replace(' (Backoff)', '');
 }
 
 function ensureStrategyDefaults(ch: ChannelConfig) {
@@ -152,85 +80,245 @@ function ensureStrategyDefaults(ch: ChannelConfig) {
   }
 }
 
-function addChannel() {
-  if (!authStore.canOperate) return;
-  const newId = uuidv4();
-  const newChannel: ChannelConfig = {
-    id: newId,
-    name: 'New Channel',
+function normalizeChannel(ch: ChannelConfig): ChannelConfig {
+  const out: ChannelConfig = JSON.parse(JSON.stringify(ch));
+  out.type = getTypeInfo(out.type).value as ChannelConfig['type'];
+  out.triggers = Array.isArray(out.triggers) ? out.triggers : [];
+  out.config = out.config || { url: '', headers: {} };
+  out.config.headers = out.config.headers || {};
+  ensureStrategyDefaults(out);
+  return out;
+}
+
+function blankChannel(): ChannelConfig {
+  return {
+    id: uuidv4(),
+    name: '',
     type: 'webhook',
-    triggers: ['process_fatal'],
+    triggers: ['*'],
     include_log_tail: true,
     cooldown_secs: 0,
     strategy: { mode: 'immediate' },
     config: { url: '', headers: {} },
   };
-  config.value.channels.push(newChannel);
-  initHeaders(newChannel);
-  expandedId.value = newId;
 }
 
-async function removeChannel(idx: number) {
-  if (!authStore.canOperate) return;
-  const ok = await confirmDialog('Delete this notification channel?', {
-    title: 'Delete channel',
-    confirmLabel: 'Delete',
-    variant: 'destructive',
+// ---------------------------------------------------------------- state
+
+const loading = ref(false);
+const saving = ref(false);
+const testingId = ref<string | null>(null);
+const modalOpen = ref(false);
+const modalMode = ref<'create' | 'edit'>('create');
+const form = ref<ChannelConfig>(blankChannel());
+const formHeaders = ref<{ key: string; value: string }[]>([{ key: '', value: '' }]);
+const search = ref('');
+const platformFilter = ref('');
+
+const config = ref<NotificationConfig>({ channels: [], inhibition_rules: [] });
+const stats = ref<NotifyStats>({ success: 0, failed: 0, suppressed: 0, snapshots: [], channels: {} });
+
+const typeInfo = computed(() => getTypeInfo(form.value.type));
+const strategyMode = computed(() => form.value.strategy?.mode || 'immediate');
+
+function syncCounts() {
+  if (!counts) return;
+  counts.webhooks = config.value.channels.length;
+  counts.rules = config.value.inhibition_rules?.length ?? 0;
+}
+
+function channelStat(chId: string): { success: number; failed: number; suppressed: number; aggregated: number } {
+  return stats.value.channels?.[chId] ?? { success: 0, failed: 0, suppressed: 0, aggregated: 0 };
+}
+
+const filteredChannels = computed(() => {
+  const q = search.value.trim().toLowerCase();
+  return config.value.channels.filter(ch => {
+    if (platformFilter.value && getTypeInfo(ch.type).value !== platformFilter.value) return false;
+    if (!q) return true;
+    const haystack = [ch.name, ch.config?.url || '', getTypeInfo(ch.type).label, ...ch.triggers.map(eventLabel)]
+      .join(' ')
+      .toLowerCase();
+    return haystack.includes(q);
   });
-  if (!ok) return;
-  const ch = config.value.channels[idx];
-  if (!ch) return;
-  headersMap.delete(ch.id);
-  config.value.channels.splice(idx, 1);
+});
+
+function triggerSummary(ch: ChannelConfig): { labels: string[]; extra: number } {
+  if (ch.triggers.includes('*')) return { labels: [], extra: 0 };
+  const labels = ch.triggers.slice(0, 2).map(shortEventLabel);
+  return { labels, extra: Math.max(0, ch.triggers.length - 2) };
 }
 
-function addHeaderRow(chId: string) {
-  const arr = headersMap.get(chId);
-  if (arr) arr.push({ key: '', value: '' });
+function strategySummary(ch: ChannelConfig): { label: string; sub: string } {
+  const mode = ch.strategy?.mode || (ch.cooldown_secs > 0 ? 'cooldown' : 'immediate');
+  if (mode === 'cooldown') {
+    return { label: 'Cooldown', sub: `${ch.strategy.cooldown_secs ?? ch.cooldown_secs ?? DEFAULT_COOLDOWN_SECS}s between sends` };
+  }
+  if (mode === 'batch') {
+    return {
+      label: 'Batch',
+      sub: `${ch.strategy.window_secs ?? DEFAULT_WINDOW_SECS}s window · max ${ch.strategy.max_events ?? DEFAULT_MAX_EVENTS}`,
+    };
+  }
+  return { label: 'Immediate', sub: 'Every event' };
 }
 
-function removeHeaderRow(chId: string, idx: number) {
-  const arr = headersMap.get(chId);
-  if (arr) arr.splice(idx, 1);
-}
-
-async function saveChannel(ch: ChannelConfig) {
-  if (!authStore.canOperate) return;
-  syncHeadersToChannel(ch);
-  if (!(await validateChannel(ch))) return;
-  savingId.value = ch.id;
+async function fetchStats() {
   try {
-    await apiClient.put('/api/v1/system/notify/channel', ch);
-    await alertDialog(`Channel "${ch.name}" saved!`, { title: 'Saved' });
+    const res = await apiClient.get<NotifyStats>('/api/v1/system/notify/stats');
+    stats.value = res.data;
+  } catch {
+    // stats are best-effort
+  }
+}
+
+async function fetchConfig(showSpinner: boolean) {
+  if (showSpinner) loading.value = true;
+  try {
+    const [cfgRes, statsRes] = await Promise.all([
+      apiClient.get<NotificationConfig>('/api/v1/system/notify'),
+      apiClient.get<NotifyStats>('/api/v1/system/notify/stats').catch(() => null),
+    ]);
+    config.value = {
+      ...cfgRes.data,
+      channels: (cfgRes.data.channels || []).map(normalizeChannel),
+      inhibition_rules: cfgRes.data.inhibition_rules || [],
+    };
+    if (statsRes?.data) stats.value = statsRes.data;
+    syncCounts();
+  } catch (e) {
+    console.error(e);
+    await alertDialog('Failed to load notification config', {
+      title: 'Load failed',
+      variant: 'destructive',
+    });
+  } finally {
+    if (showSpinner) loading.value = false;
+  }
+}
+
+onMounted(async () => {
+  if (headerAction) {
+    headerAction.value = canEdit.value
+      ? { label: 'New Webhook', onClick: openCreate }
+      : null;
+  }
+  await fetchConfig(true);
+});
+
+onUnmounted(() => {
+  if (headerAction) headerAction.value = null;
+});
+
+// ---------------------------------------------------------------- modal
+
+function initFormHeaders(ch: ChannelConfig) {
+  const entries = Object.entries(ch.config.headers || {}).map(([k, v]) => ({ key: k, value: v }));
+  formHeaders.value = entries.length ? entries : [{ key: '', value: '' }];
+}
+
+function openCreate() {
+  if (!authStore.canOperate) return;
+  form.value = blankChannel();
+  initFormHeaders(form.value);
+  modalMode.value = 'create';
+  modalOpen.value = true;
+}
+
+function openEdit(ch: ChannelConfig) {
+  if (!authStore.canOperate) return;
+  form.value = normalizeChannel(ch);
+  initFormHeaders(form.value);
+  modalMode.value = 'edit';
+  modalOpen.value = true;
+}
+
+function syncHeadersToForm() {
+  const headers: Record<string, string> = {};
+  formHeaders.value.forEach(item => {
+    const key = item.key.trim();
+    if (key) headers[key] = item.value.trim();
+  });
+  form.value.config.headers = headers;
+}
+
+function addHeaderRow() {
+  formHeaders.value.push({ key: '', value: '' });
+}
+
+function removeHeaderRow(idx: number) {
+  formHeaders.value.splice(idx, 1);
+}
+
+function setAllEvents(checked: boolean) {
+  form.value.triggers = checked ? ['*'] : [];
+}
+
+function toggleTrigger(value: string, checked: boolean) {
+  const set = new Set(form.value.triggers.filter(v => v !== '*'));
+  if (checked) set.add(value);
+  else set.delete(value);
+  form.value.triggers = Array.from(set);
+}
+
+function setStrategyMode(mode: 'immediate' | 'cooldown' | 'batch') {
+  if (!form.value.strategy) form.value.strategy = { mode: 'immediate' };
+  form.value.strategy.mode = mode;
+  ensureStrategyDefaults(form.value);
+}
+
+function validateForm(requireName: boolean): string | null {
+  if (requireName && !form.value.name.trim()) return 'Name is required.';
+  const url = (form.value.config.url || '').trim();
+  if (!url) return 'Webhook URL is required.';
+  const lower = url.toLowerCase();
+  if (!lower.startsWith('http://') && !lower.startsWith('https://')) {
+    return 'URL must start with http:// or https://';
+  }
+  return null;
+}
+
+async function saveForm() {
+  if (!authStore.canOperate) return;
+  const error = validateForm(true);
+  if (error) {
+    await alertDialog(error, { title: 'Validation' });
+    return;
+  }
+  syncHeadersToForm();
+  form.value.name = form.value.name.trim();
+  form.value.config.url = form.value.config.url.trim();
+  saving.value = true;
+  try {
+    await apiClient.put('/api/v1/system/notify/channel', form.value);
+    modalOpen.value = false;
+    await fetchConfig(false);
+    await alertDialog(`Channel "${form.value.name}" saved!`, { title: 'Saved' });
   } catch (e: any) {
     await alertDialog(`Save failed: ${e.response?.data || e.message}`, {
       title: 'Save failed',
       variant: 'destructive',
     });
   } finally {
-    savingId.value = null;
+    saving.value = false;
   }
 }
 
-async function testChannel(ch: ChannelConfig) {
+async function testForm() {
   if (!authStore.canOperate) return;
-  syncHeadersToChannel(ch);
-  if (!ch.config.url || !ch.config.url.trim()) {
-    await alertDialog('Please enter a Webhook URL before testing.', {
-      title: 'Missing URL',
-    });
+  const error = validateForm(false);
+  if (error) {
+    await alertDialog(error, { title: 'Validation' });
     return;
   }
-  testingId.value = ch.id;
+  syncHeadersToForm();
+  testingId.value = '__form__';
   try {
-    await apiClient.post('/api/v1/system/notify/test', ch);
-    await alertDialog(`Test sent to "${ch.name}"! Check your webhook receiver.`, {
+    await apiClient.post('/api/v1/system/notify/test', form.value);
+    await alertDialog(`Test sent to "${form.value.name || 'this channel'}"! Check your webhook receiver.`, {
       title: 'Test sent',
     });
-    try {
-      const res = await apiClient.get<NotifyStats>('/api/v1/system/notify/stats');
-      stats.value = res.data;
-    } catch { /* ignore */ }
+    await fetchStats();
   } catch (e: any) {
     await alertDialog(`Test failed: ${e.response?.data || e.message}`, {
       title: 'Test failed',
@@ -241,257 +329,425 @@ async function testChannel(ch: ChannelConfig) {
   }
 }
 
-function effectiveStrategy(ch: ChannelConfig): string {
-  if (ch.strategy?.mode) return ch.strategy.mode;
-  return ch.cooldown_secs > 0 ? 'cooldown' : 'immediate';
+async function testChannel(ch: ChannelConfig) {
+  if (!authStore.canOperate) return;
+  if (!ch.config.url || !ch.config.url.trim()) {
+    await alertDialog('Please enter a Webhook URL before testing.', { title: 'Missing URL' });
+    return;
+  }
+  testingId.value = ch.id;
+  try {
+    await apiClient.post('/api/v1/system/notify/test', ch);
+    await alertDialog(`Test sent to "${ch.name}"! Check your webhook receiver.`, { title: 'Test sent' });
+    await fetchStats();
+  } catch (e: any) {
+    await alertDialog(`Test failed: ${e.response?.data || e.message}`, {
+      title: 'Test failed',
+      variant: 'destructive',
+    });
+  } finally {
+    testingId.value = null;
+  }
 }
 
-function onStrategyChange(ch: ChannelConfig, mode: string) {
-  if (!ch.strategy) ch.strategy = { mode: 'immediate' };
-  ch.strategy.mode = mode as 'immediate' | 'cooldown' | 'batch';
-  if (mode === 'cooldown') {
-    const n = ch.strategy.cooldown_secs ?? ch.cooldown_secs;
-    ch.strategy.cooldown_secs = n && n > 0 ? n : DEFAULT_COOLDOWN_SECS;
-  } else if (mode === 'batch') {
-    if (!ch.strategy.window_secs || ch.strategy.window_secs <= 0) {
-      ch.strategy.window_secs = DEFAULT_WINDOW_SECS;
-    }
-    if (!ch.strategy.max_events || ch.strategy.max_events <= 0) {
-      ch.strategy.max_events = DEFAULT_MAX_EVENTS;
-    }
+async function removeChannel(ch: ChannelConfig) {
+  if (!authStore.canOperate) return;
+  const ok = await confirmDialog(`Delete "${ch.name || 'this channel'}"? This cannot be undone.`, {
+    title: 'Delete channel',
+    confirmLabel: 'Delete',
+    variant: 'destructive',
+  });
+  if (!ok) return;
+  try {
+    await apiClient.put('/api/v1/system/notify', {
+      channels: config.value.channels.filter(c => c.id !== ch.id),
+      inhibition_rules: config.value.inhibition_rules || [],
+      ...(config.value.delivery_keep_days != null ? { delivery_keep_days: config.value.delivery_keep_days } : {}),
+      ...(config.value.delivery_db != null ? { delivery_db: config.value.delivery_db } : {}),
+    });
+    await fetchConfig(false);
+  } catch (e: any) {
+    await alertDialog(`Delete failed: ${e.response?.data || e.message}`, {
+      title: 'Delete failed',
+      variant: 'destructive',
+    });
   }
 }
 </script>
 
 <template>
-  <div class="space-y-6">
-    <p v-if="!canEdit" class="text-xs text-muted-foreground -mt-2">View only — secrets redacted. Admin or Operator required to edit.</p>
+  <div class="space-y-4">
+    <p v-if="!canEdit" class="text-xs text-muted-foreground">View only — secrets redacted. Admin or Operator required to edit.</p>
 
     <div v-if="loading" class="flex justify-center py-16">
       <span class="inline-block w-6 h-6 border-2 border-muted-foreground/20 border-t-foreground/50 rounded-full animate-spin"></span>
     </div>
 
-    <template v-else>
-      <div v-if="config.channels.length === 0" class="surface-card border border-border py-14 flex flex-col items-center text-center">
-        <Bell class="w-8 h-8 text-muted-foreground/30 mb-3" />
-        <p class="text-sm font-medium">No webhooks yet</p>
-        <p class="text-xs text-muted-foreground mt-1 max-w-xs">Connect Slack, DingTalk, Feishu, WeCom, Teams, or a custom webhook.</p>
-        <UiButton v-if="canEdit" size="sm" variant="outline" class="mt-5 gap-1.5" @click="addChannel">
-          <Plus class="w-3.5 h-3.5" /> Create Webhook
-        </UiButton>
+    <div
+      v-else
+      class="overflow-hidden rounded-2xl bg-card ring-1 ring-border/60 shadow-[0_1px_2px_hsl(220_20%_20%/0.04),0_2px_8px_hsl(220_20%_20%/0.03)]"
+    >
+      <!-- Toolbar -->
+      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-border/40 px-5 py-3">
+        <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+          <div class="relative min-w-[200px] max-w-[300px] flex-1">
+            <Search class="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground/60 pointer-events-none" />
+            <input
+              v-model="search"
+              type="search"
+              placeholder="Search webhooks..."
+              aria-label="Search webhooks"
+              class="field-control field-control-sm !pl-8 !text-xs"
+            />
+          </div>
+          <select v-model="platformFilter" aria-label="Filter by platform" class="field-control field-control-sm !w-auto !text-xs">
+            <option value="">All platforms</option>
+            <option v-for="pt in NOTIFICATION_TYPES" :key="pt.value" :value="pt.value">{{ pt.label }}</option>
+          </select>
+        </div>
+        <span class="text-xs text-muted-foreground tabular-nums">
+          {{ filteredChannels.length }} of {{ config.channels.length }} channel(s)
+        </span>
       </div>
 
-      <div v-else class="space-y-3">
-        <div
-          v-for="(ch, idx) in config.channels"
-          :key="ch.id"
-          class="surface-card border border-border overflow-hidden transition-colors"
-          :class="expandedId === ch.id ? 'border-primary/40' : 'hover:border-border'"
-        >
-          <div class="flex items-center gap-3 px-4 py-3 cursor-pointer select-none" @click="toggleExpand(ch.id)">
-            <ChevronRight class="w-4 h-4 text-muted-foreground/50 shrink-0 transition-transform" :class="expandedId === ch.id ? 'rotate-90' : ''" />
+      <!-- Table -->
+      <div class="data-table-scroll">
+        <table class="data-table min-w-[820px]">
+          <thead>
+            <tr>
+              <th>Channel</th>
+              <th>Endpoint</th>
+              <th>Events</th>
+              <th>Strategy</th>
+              <th>Delivery</th>
+              <th class="text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            <template v-if="filteredChannels.length === 0">
+              <tr class="!border-0">
+                <td colspan="6">
+                  <div class="flex flex-col items-center px-5 py-12 text-center">
+                    <div class="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-muted text-muted-foreground/60">
+                      <Bell class="w-5 h-5" />
+                    </div>
+                    <template v-if="config.channels.length === 0">
+                      <p class="text-sm font-medium text-foreground/80">No webhooks yet</p>
+                      <p class="mt-1 max-w-xs text-xs text-muted-foreground">
+                        Connect Slack, DingTalk, Feishu, WeCom, Teams, or a custom webhook.
+                      </p>
+                      <UiButton v-if="canEdit" size="sm" class="mt-4 gap-1.5" @click="openCreate">
+                        <Plus class="w-3.5 h-3.5" /> Create Webhook
+                      </UiButton>
+                    </template>
+                    <template v-else>
+                      <p class="text-sm font-medium text-foreground/80">No matching webhooks</p>
+                      <p class="mt-1 text-xs text-muted-foreground">Try a different search term or platform filter.</p>
+                    </template>
+                  </div>
+                </td>
+              </tr>
+            </template>
 
-            <span class="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-muted text-muted-foreground shrink-0">
-              {{ getTypeInfo(ch.type).label }}
-            </span>
+            <template v-else>
+            <tr v-for="ch in filteredChannels" :key="ch.id" class="hover:bg-muted/25">
+              <td>
+                <div class="cell-main">{{ ch.name || 'Untitled' }}</div>
+                <div class="cell-meta mt-0.5 flex items-center gap-1.5">
+                  <span class="inline-block h-1.5 w-1.5 rounded-full" :style="{ backgroundColor: platformDot(ch.type) }"></span>
+                  {{ getTypeInfo(ch.type).label }}
+                </div>
+              </td>
+              <td>
+                <span v-if="ch.config.url" class="inline-flex max-w-[250px] items-center gap-1.5 text-xs text-muted-foreground">
+                  <span class="truncate font-mono">{{ ch.config.url }}</span>
+                  <Lock v-if="ch.config.secret" class="w-3 h-3 shrink-0 text-muted-foreground/50" />
+                </span>
+                <span v-else class="text-xs text-muted-foreground/40">No URL</span>
+              </td>
+              <td>
+                <div class="flex flex-wrap items-center gap-1">
+                  <span
+                    v-if="ch.triggers.includes('*')"
+                    class="inline-flex items-center rounded-md bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary"
+                  >All events</span>
+                  <template v-else-if="ch.triggers.length">
+                    <span
+                      v-for="label in triggerSummary(ch).labels"
+                      :key="label"
+                      class="inline-flex items-center rounded-md bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary"
+                    >{{ label }}</span>
+                    <span
+                      v-if="triggerSummary(ch).extra"
+                      class="inline-flex items-center rounded-md bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
+                    >+{{ triggerSummary(ch).extra }}</span>
+                  </template>
+                  <span v-else class="text-xs text-muted-foreground/40">None</span>
+                </div>
+              </td>
+              <td>
+                <div class="cell-main !font-medium">{{ strategySummary(ch).label }}</div>
+                <div class="cell-meta mt-0.5 tabular-nums">{{ strategySummary(ch).sub }}</div>
+              </td>
+              <td>
+                <div class="flex items-center gap-1.5 text-xs tabular-nums">
+                  <span class="font-semibold text-success">{{ channelStat(ch.id).success }}</span>
+                  <span class="text-border">/</span>
+                  <span class="font-semibold" :class="channelStat(ch.id).failed ? 'text-destructive' : 'text-muted-foreground'">
+                    {{ channelStat(ch.id).failed }}
+                  </span>
+                  <span class="text-[11px] text-muted-foreground">ok / fail</span>
+                </div>
+              </td>
+              <td class="text-right">
+                <div v-if="canEdit" class="inline-flex items-center gap-0.5">
+                  <button
+                    type="button"
+                    class="inline-flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                    :disabled="!!testingId"
+                    title="Send test"
+                    @click="testChannel(ch)"
+                  >
+                    <span v-if="testingId === ch.id" class="inline-block w-3 h-3 border-2 border-muted-foreground/30 border-t-foreground/60 rounded-full animate-spin"></span>
+                    <Send v-else class="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    class="inline-flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                    title="Edit"
+                    @click="openEdit(ch)"
+                  >
+                    <Pencil class="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    class="inline-flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+                    title="Delete"
+                    @click="removeChannel(ch)"
+                  >
+                    <Trash2 class="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <span v-else class="text-muted-foreground/30">—</span>
+              </td>
+            </tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
+    </div>
 
-            <div class="min-w-0 flex-1">
-              <div class="text-sm font-semibold truncate">{{ ch.name || 'Untitled' }}</div>
-              <div class="text-xs text-muted-foreground truncate font-mono mt-0.5">{{ ch.config.url || 'No URL' }}</div>
+    <!-- Create / Edit modal -->
+    <UiDialog
+      v-model:open="modalOpen"
+      size="xl"
+      :title="modalMode === 'edit' ? 'Edit Webhook' : 'New Webhook'"
+      :description="modalMode === 'edit'
+        ? 'Update channel settings. Changes take effect immediately after saving.'
+        : 'Send process and system events to Slack, DingTalk, Feishu, WeCom, Teams, or a custom endpoint.'"
+    >
+      <div class="space-y-5">
+        <!-- Basics -->
+        <section>
+          <h4 class="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">Basics</h4>
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div class="space-y-1.5">
+              <label for="wh-name" class="flex items-center gap-1 text-xs text-muted-foreground">
+                Name <span class="text-destructive">*</span>
+              </label>
+              <input id="wh-name" v-model="form.name" type="text" placeholder="Production Alerts" class="field-control !h-9 !text-[13px]" />
             </div>
-
-            <div class="hidden sm:flex items-center gap-3 shrink-0 text-xs tabular-nums">
-              <span v-if="channelStat(ch.id).success || channelStat(ch.id).failed" class="text-muted-foreground">
-                <span class="text-success">{{ channelStat(ch.id).success }}</span>
-                <span class="mx-1 opacity-30">/</span>
-                <span class="text-destructive">{{ channelStat(ch.id).failed }}</span>
-              </span>
-              <span class="w-1.5 h-1.5 rounded-full" :class="ch.triggers.length ? 'bg-success' : 'bg-border'"></span>
+            <div class="space-y-1.5">
+              <label for="wh-platform" class="text-xs text-muted-foreground">Platform</label>
+              <select id="wh-platform" v-model="form.type" class="field-control !h-9 !text-[13px]">
+                <option v-for="pt in NOTIFICATION_TYPES" :key="pt.value" :value="pt.value">{{ pt.label }}</option>
+              </select>
             </div>
+          </div>
+        </section>
 
-            <div v-if="canEdit" class="flex items-center gap-0.5 shrink-0" @click.stop>
+        <!-- Endpoint -->
+        <section>
+          <h4 class="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">Endpoint</h4>
+          <div class="space-y-1.5">
+            <label for="wh-url" class="flex items-center gap-1 text-xs text-muted-foreground">
+              Webhook URL <span class="text-destructive">*</span>
+            </label>
+            <div class="relative">
+              <LinkIcon class="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground/50 pointer-events-none" />
+              <input
+                id="wh-url"
+                v-model="form.config.url"
+                type="url"
+                :placeholder="typeInfo.urlHint"
+                class="field-control !h-9 !pl-9 !text-xs font-mono"
+              />
+            </div>
+            <p class="text-[11px] text-muted-foreground/75">HTTPS endpoint that receives the JSON event payload.</p>
+          </div>
+          <div v-if="typeInfo.showSecret" class="mt-3 space-y-1.5">
+            <label for="wh-secret" class="flex items-center gap-1.5 text-xs text-muted-foreground">
+              Signing Secret
+              <span class="text-[11px] text-muted-foreground/60 font-mono">{{ typeInfo.secretLabel }}</span>
+            </label>
+            <div class="relative">
+              <Lock class="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground/50 pointer-events-none" />
+              <input
+                id="wh-secret"
+                v-model="form.config.secret"
+                type="password"
+                placeholder="Optional — used to sign requests"
+                class="field-control !h-9 !pl-9 !text-xs font-mono"
+              />
+            </div>
+          </div>
+        </section>
+
+        <!-- Custom headers -->
+        <section>
+          <h4 class="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">Custom headers</h4>
+          <div class="space-y-2">
+            <div v-for="(header, hIdx) in formHeaders" :key="hIdx" class="grid grid-cols-[1fr_1fr_34px] gap-2">
+              <input v-model="header.key" type="text" placeholder="Header" class="field-control field-control-sm !text-xs font-mono" />
+              <input v-model="header.value" type="text" placeholder="Value" class="field-control field-control-sm !text-xs font-mono" />
               <button
                 type="button"
-                class="inline-flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-                :disabled="!!testingId"
-                title="Test"
-                @click="testChannel(ch)"
-              >
-                <span v-if="testingId === ch.id" class="inline-block w-3 h-3 border-2 border-muted-foreground/30 border-t-foreground/60 rounded-full animate-spin"></span>
-                <Send v-else class="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                class="inline-flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
-                title="Delete"
-                @click="removeChannel(idx)"
+                class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground/50 transition-colors hover:bg-destructive/10 hover:text-destructive"
+                title="Remove header"
+                @click="removeHeaderRow(hIdx)"
               >
                 <Trash2 class="w-3.5 h-3.5" />
               </button>
             </div>
+            <button
+              type="button"
+              class="flex h-8 w-full items-center justify-center gap-1 rounded-lg border border-dashed border-border text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              @click="addHeaderRow"
+            >
+              <Plus class="w-3 h-3" /> Add header
+            </button>
           </div>
+        </section>
 
-          <fieldset v-if="expandedId === ch.id" class="border-t border-border px-4 py-5 space-y-6" :disabled="!canEdit">
-            <section class="space-y-3">
-              <h4 class="text-xs font-semibold uppercase tracking-[0.06em] text-muted-foreground">Identity</h4>
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label class="text-xs text-muted-foreground mb-1.5 block">Name <span class="text-destructive">*</span></label>
-                  <div class="relative">
-                    <Tag class="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground/40" />
-                    <input v-model="ch.name" type="text" placeholder="Production Alerts" class="field-control !pl-9 !h-9 !text-sm" />
-                  </div>
-                </div>
-                <div>
-                  <label class="text-xs text-muted-foreground mb-1.5 block">Platform</label>
-                  <div class="relative">
-                    <select
-                      class="field-control !h-9 !text-sm appearance-none pr-8"
-                      :value="getTypeInfo(ch.type).value"
-                      @change="(e: Event) => updateChannelType(ch, (e.target as HTMLSelectElement).value)"
-                    >
-                      <option v-for="pt in NOTIFICATION_TYPES" :key="pt.value" :value="pt.value">{{ pt.label }}</option>
-                    </select>
-                    <ChevronDown class="w-3.5 h-3.5 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none text-muted-foreground/50" />
-                  </div>
-                </div>
-              </div>
-              <div>
-                <label class="text-xs text-muted-foreground mb-1.5 block">Webhook URL <span class="text-destructive">*</span></label>
-                <div class="relative">
-                  <Link class="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground/40" />
-                  <input v-model="ch.config.url" type="url" :placeholder="getTypeInfo(ch.type).urlHint" class="field-control !pl-9 !h-9 !text-xs font-mono" />
-                </div>
-              </div>
-              <div v-if="getTypeInfo(ch.type).showSecret">
-                <label class="text-xs text-muted-foreground mb-1.5 block">
-                  Signing Secret
-                  <span class="ml-1.5 text-muted-foreground/50 font-mono">{{ getTypeInfo(ch.type).secretLabel }}</span>
-                </label>
-                <div class="relative">
-                  <Shield class="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground/40" />
-                  <input v-model="ch.config.secret" type="password" placeholder="Optional HMAC secret" class="field-control !pl-9 !h-9 !text-xs font-mono" />
-                </div>
-              </div>
-            </section>
+        <!-- Events -->
+        <section>
+          <h4 class="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">Events</h4>
+          <div class="flex flex-wrap gap-1.5">
+            <label
+              class="inline-flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs transition-colors"
+              :class="form.triggers.includes('*') ? 'border-primary/45 bg-primary/5 text-foreground' : 'border-border hover:bg-muted/40'"
+            >
+              <input
+                type="checkbox"
+                class="w-3.5 h-3.5 rounded accent-primary"
+                :checked="form.triggers.includes('*')"
+                @change="(e: Event) => setAllEvents((e.target as HTMLInputElement).checked)"
+              />
+              All events
+            </label>
+            <label
+              v-for="opt in EVENT_OPTIONS"
+              :key="opt.value"
+              class="inline-flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs transition-colors"
+              :class="[
+                form.triggers.includes('*') ? 'pointer-events-none opacity-40' : '',
+                !form.triggers.includes('*') && form.triggers.includes(opt.value)
+                  ? 'border-primary/45 bg-primary/5 text-foreground'
+                  : 'border-border hover:bg-muted/40',
+              ]"
+            >
+              <input
+                type="checkbox"
+                class="w-3.5 h-3.5 rounded accent-primary"
+                :checked="form.triggers.includes(opt.value)"
+                :disabled="form.triggers.includes('*')"
+                @change="(e: Event) => toggleTrigger(opt.value, (e.target as HTMLInputElement).checked)"
+              />
+              {{ opt.label }}
+            </label>
+          </div>
+          <label class="mt-3 flex cursor-pointer items-center gap-3">
+            <UiSwitch v-model="form.include_log_tail" />
+            <span class="text-[13px]">Attach log tail <span class="text-[11px] text-muted-foreground">(last 2KB stderr)</span></span>
+          </label>
+        </section>
 
-            <section class="space-y-3">
-              <h4 class="text-xs font-semibold uppercase tracking-[0.06em] text-muted-foreground">Custom Headers</h4>
-              <div class="space-y-2">
-                <div v-for="(header, hIdx) in headersMap.get(ch.id)" :key="hIdx" class="grid grid-cols-[1fr_1fr_auto] gap-2">
-                  <input v-model="header.key" placeholder="Header" class="field-control !h-8 !text-xs font-mono" />
-                  <input v-model="header.value" placeholder="Value" class="field-control !h-8 !text-xs font-mono" />
-                  <button type="button" class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground/40 hover:text-destructive hover:bg-destructive/10" @click="removeHeaderRow(ch.id, hIdx)">
-                    <Trash2 class="w-3.5 h-3.5" />
-                  </button>
-                </div>
-                <button type="button" class="w-full h-8 rounded-lg border border-dashed border-border text-xs text-muted-foreground hover:text-foreground hover:bg-muted transition-colors" @click="addHeaderRow(ch.id)">
-                  + Add Header
-                </button>
-              </div>
-            </section>
-
-            <section class="space-y-3">
-              <h4 class="text-xs font-semibold uppercase tracking-[0.06em] text-muted-foreground">Trigger Events</h4>
-              <div class="flex flex-wrap gap-2">
-                <label
-                  class="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-xs cursor-pointer transition-colors"
-                  :class="ch.triggers.includes('*') ? 'border-primary bg-primary/5 text-primary' : 'border-border hover:bg-muted'"
-                >
-                  <input type="checkbox" class="w-3.5 h-3.5 rounded accent-primary"
-                    :checked="ch.triggers.includes('*')"
-                    @change="e => { if ((e.target as HTMLInputElement).checked) ch.triggers = ['*']; else ch.triggers = []; }"
-                  />
-                  All Events
-                </label>
-                <label
-                  v-for="opt in TRIGGER_OPTIONS.filter(o => o.value !== '*')"
-                  :key="opt.value"
-                  class="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-xs cursor-pointer transition-colors"
-                  :class="[
-                    ch.triggers.includes('*') ? 'opacity-40 pointer-events-none' : '',
-                    !ch.triggers.includes('*') && ch.triggers.includes(opt.value) ? 'border-primary/40 bg-primary/5' : 'border-border hover:bg-muted',
-                  ]"
-                >
-                  <input type="checkbox" class="w-3.5 h-3.5 rounded accent-primary" :value="opt.value" v-model="ch.triggers" :disabled="ch.triggers.includes('*')" />
-                  {{ opt.label }}
-                </label>
-              </div>
-              <label class="flex items-center gap-3 pt-1 cursor-pointer">
-                <UiSwitch v-model="ch.include_log_tail" />
-                <span class="text-sm">Attach log tail <span class="text-xs text-muted-foreground">(last 2KB stderr)</span></span>
-              </label>
-            </section>
-
-            <section class="space-y-3">
-              <h4 class="text-xs font-semibold uppercase tracking-[0.06em] text-muted-foreground flex items-center gap-1.5">
-                Delivery Strategy
-                <a href="https://super.docs.sconts.com/docs/05-advanced-management/event-notifications/#storm-suppression" target="_blank" class="text-muted-foreground/40 hover:text-primary" title="Docs">
-                  <ExternalLink class="w-3 h-3" />
-                </a>
-              </h4>
-              <select
-                :value="effectiveStrategy(ch)"
-                class="field-control !h-9 !text-sm"
-                @change="(e: Event) => onStrategyChange(ch, (e.target as HTMLSelectElement).value)"
-              >
-                <option value="immediate">Immediate — every event</option>
-                <option value="cooldown">Cooldown — skip repeats</option>
-                <option value="batch">Batch — send summary</option>
-              </select>
-              <div v-if="effectiveStrategy(ch) === 'cooldown'" class="flex items-center gap-2">
-                <input
-                  v-model.number="ch.strategy.cooldown_secs"
-                  type="number"
-                  min="5"
-                  max="300"
-                  step="5"
-                  class="field-control !h-8 !w-20 !text-sm font-mono text-center"
-                />
-                <span class="text-xs text-muted-foreground">seconds between sends <span class="text-muted-foreground/50">(default {{ DEFAULT_COOLDOWN_SECS }})</span></span>
-              </div>
-              <div v-if="effectiveStrategy(ch) === 'batch'" class="flex items-center gap-4">
-                <label class="flex items-center gap-1.5 text-xs text-muted-foreground">
-                  Window
-                  <input
-                    v-model.number="ch.strategy.window_secs"
-                    type="number"
-                    min="5"
-                    max="600"
-                    step="5"
-                    class="field-control !h-8 !w-16 !text-sm font-mono text-center"
-                  />
-                  s
-                </label>
-                <label class="flex items-center gap-1.5 text-xs text-muted-foreground">
-                  Max
-                  <input
-                    v-model.number="ch.strategy.max_events"
-                    type="number"
-                    min="2"
-                    max="50"
-                    class="field-control !h-8 !w-16 !text-sm font-mono text-center"
-                  />
-                  events
-                </label>
-              </div>
-            </section>
-
-            <div v-if="canEdit" class="flex items-center justify-end gap-2 pt-1 border-t border-border">
-              <UiButton size="sm" variant="outline" class="gap-1.5" :disabled="!!testingId" @click="testChannel(ch)">
-                <span v-if="testingId === ch.id" class="inline-block w-3 h-3 border-2 border-muted-foreground/30 border-t-foreground/60 rounded-full animate-spin"></span>
-                <Send v-else class="w-3.5 h-3.5" />
-                Test
-              </UiButton>
-              <UiButton size="sm" class="gap-1.5" :disabled="savingId === ch.id" @click="saveChannel(ch)">
-                <span v-if="savingId === ch.id" class="inline-block w-3 h-3 border-2 border-primary-foreground/30 border-t-primary-foreground rounded-full animate-spin"></span>
-                <Save v-else class="w-3.5 h-3.5" />
-                Save Channel
-              </UiButton>
-            </div>
-          </fieldset>
-        </div>
+        <!-- Delivery strategy -->
+        <section>
+          <h4 class="mb-2.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+            Delivery strategy
+            <a
+              href="https://super.docs.sconts.com/docs/05-advanced-management/event-notifications/#storm-suppression"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="text-muted-foreground/50 hover:text-primary"
+              title="Docs"
+            >
+              <ExternalLink class="w-3 h-3" />
+            </a>
+          </h4>
+          <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <label
+              class="relative flex cursor-pointer flex-col gap-1 rounded-xl border p-2.5 transition-colors"
+              :class="strategyMode === 'immediate' ? 'border-primary/55 bg-primary/5 ring-2 ring-primary/10' : 'border-border hover:bg-muted/40'"
+            >
+              <input type="radio" name="wh-strategy" value="immediate" class="sr-only" :checked="strategyMode === 'immediate'" @change="setStrategyMode('immediate')" />
+              <span class="flex items-center gap-1.5 text-xs font-semibold" :class="strategyMode === 'immediate' ? 'text-foreground' : ''">
+                <Zap class="w-3.5 h-3.5" :class="strategyMode === 'immediate' ? 'text-primary' : 'text-muted-foreground'" /> Immediate
+              </span>
+              <span class="text-[11px] leading-snug text-muted-foreground">Send every event as it happens.</span>
+            </label>
+            <label
+              class="relative flex cursor-pointer flex-col gap-1 rounded-xl border p-2.5 transition-colors"
+              :class="strategyMode === 'cooldown' ? 'border-primary/55 bg-primary/5 ring-2 ring-primary/10' : 'border-border hover:bg-muted/40'"
+            >
+              <input type="radio" name="wh-strategy" value="cooldown" class="sr-only" :checked="strategyMode === 'cooldown'" @change="setStrategyMode('cooldown')" />
+              <span class="flex items-center gap-1.5 text-xs font-semibold">
+                <Timer class="w-3.5 h-3.5" :class="strategyMode === 'cooldown' ? 'text-primary' : 'text-muted-foreground'" /> Cooldown
+              </span>
+              <span class="text-[11px] leading-snug text-muted-foreground">Skip repeated alerts within a window.</span>
+            </label>
+            <label
+              class="relative flex cursor-pointer flex-col gap-1 rounded-xl border p-2.5 transition-colors"
+              :class="strategyMode === 'batch' ? 'border-primary/55 bg-primary/5 ring-2 ring-primary/10' : 'border-border hover:bg-muted/40'"
+            >
+              <input type="radio" name="wh-strategy" value="batch" class="sr-only" :checked="strategyMode === 'batch'" @change="setStrategyMode('batch')" />
+              <span class="flex items-center gap-1.5 text-xs font-semibold">
+                <Layers class="w-3.5 h-3.5" :class="strategyMode === 'batch' ? 'text-primary' : 'text-muted-foreground'" /> Batch
+              </span>
+              <span class="text-[11px] leading-snug text-muted-foreground">Aggregate events into one summary.</span>
+            </label>
+          </div>
+          <div v-if="strategyMode === 'cooldown'" class="mt-2.5 flex items-center gap-2 rounded-xl bg-muted/50 px-3 py-2.5 text-xs text-muted-foreground">
+            <span>Wait</span>
+            <input v-model.number="form.strategy.cooldown_secs" type="number" min="5" max="300" step="5" class="field-control field-control-sm !w-[68px] !text-center !text-xs font-mono tabular-nums" />
+            <span>seconds between sends <span class="text-muted-foreground/60">(default {{ DEFAULT_COOLDOWN_SECS }})</span></span>
+          </div>
+          <div v-if="strategyMode === 'batch'" class="mt-2.5 flex flex-wrap items-center gap-2 rounded-xl bg-muted/50 px-3 py-2.5 text-xs text-muted-foreground">
+            <span>Window</span>
+            <input v-model.number="form.strategy.window_secs" type="number" min="5" max="600" step="5" class="field-control field-control-sm !w-[68px] !text-center !text-xs font-mono tabular-nums" />
+            <span>s · Max</span>
+            <input v-model.number="form.strategy.max_events" type="number" min="2" max="50" step="1" class="field-control field-control-sm !w-[68px] !text-center !text-xs font-mono tabular-nums" />
+            <span>events per summary</span>
+          </div>
+        </section>
       </div>
-    </template>
+
+      <template #footer>
+        <div class="flex items-center justify-end gap-2">
+          <UiButton variant="outline" size="sm" class="mr-auto gap-1.5" :disabled="!!testingId" @click="testForm">
+            <span v-if="testingId === '__form__'" class="inline-block w-3 h-3 border-2 border-muted-foreground/30 border-t-foreground/60 rounded-full animate-spin"></span>
+            <Send v-else class="w-3.5 h-3.5" />
+            Test
+          </UiButton>
+          <UiButton variant="ghost" size="sm" @click="modalOpen = false">Cancel</UiButton>
+          <UiButton size="sm" class="gap-1.5" :disabled="saving" @click="saveForm">
+            <span v-if="saving" class="inline-block w-3 h-3 border-2 border-primary-foreground/30 border-t-primary-foreground rounded-full animate-spin"></span>
+            {{ saving ? 'Saving…' : 'Save Webhook' }}
+          </UiButton>
+        </div>
+      </template>
+    </UiDialog>
   </div>
 </template>
+

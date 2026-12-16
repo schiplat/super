@@ -22,6 +22,7 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { useDark, useToggle, useWindowSize } from '@vueuse/core';
 import UiButton from '@/components/ui/UiButton.vue';
 import UiDialog from '@/components/ui/UiDialog.vue';
+import GlobalSearch from '@/components/GlobalSearch.vue';
 import NavbarRight from '@extensions/NavbarRight.vue';
 import { getSuperConfig } from '@/lib/superConfig';
 
@@ -124,26 +125,6 @@ const settingsNav = computed(() => {
     });
   }
   return items;
-});
-
-const TITLES: Record<string, string> = {
-  '/': 'Overview',
-  '/programs': 'Programs',
-  '/stacks': 'Stacks',
-  '/stack': 'Stacks',
-  '/events': 'Events',
-  '/license': 'License',
-  '/settings/sso': 'SSO',
-  '/settings/tokens': 'API Tokens',
-  '/settings/notify': 'Notifications',
-  '/settings/branding': 'Branding',
-  '/programs/new': 'New Program',
-};
-
-const pageTitle = computed(() => {
-  if (route.name === 'ProgramDetail') return 'Program';
-  if (route.name === 'ProgramEdit') return 'Edit Program';
-  return TITLES[route.path] ?? (route.meta.title as string | undefined) ?? '';
 });
 
 function navigateTo(path: string) {
@@ -295,23 +276,23 @@ onMounted(() => {
         <div class="border-t border-sidebar-border pt-3">
           <template v-if="!effectiveCollapsed">
             <div class="text-[11px] leading-4 text-muted-foreground">
+              <a
+                href="https://super.docs.sconts.com/"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="rounded text-foreground/70 transition-colors hover:text-foreground"
+              >Docs&nbsp;↗</a>
+              <span class="mx-1 text-muted-foreground/50">·</span>
+              <span class="tabular-nums text-muted-foreground/70">v{{ appVersion }}</span>
+            </div>
+            <div class="mt-1 text-[11px] leading-4 text-muted-foreground">
               <span>Powered by </span>
               <a
                 href="https://github.com/schiplat/super"
                 target="_blank"
                 rel="noopener noreferrer"
-                class="rounded text-foreground/70 transition-colors hover:text-foreground"
-              >schiplat/super&nbsp;↗</a>
-            </div>
-            <div class="mt-1 text-[11px] text-muted-foreground">
-              <a
-                href="https://super.docs.sconts.com/"
-                target="_blank"
-                rel="noopener noreferrer"
                 class="transition-colors hover:text-foreground"
-              >Docs&nbsp;↗</a>
-              <span class="mx-1 text-muted-foreground/50">·</span>
-              <span class="tabular-nums text-muted-foreground/70">v{{ appVersion }}</span>
+              >schiplat/super&nbsp;↗</a>
             </div>
           </template>
           <div
@@ -328,7 +309,7 @@ onMounted(() => {
     <!-- Main column: top bar (56px) + scrolling content -->
     <div class="flex min-w-0 flex-1 flex-col">
       <header
-        class="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border/40 px-4 lg:px-6"
+        class="flex h-14 shrink-0 items-center justify-between gap-3 px-4 lg:px-6"
       >
         <div class="flex min-w-0 items-center gap-2">
           <button
@@ -350,7 +331,7 @@ onMounted(() => {
           >
             <PanelLeft class="h-4 w-4" />
           </button>
-          <h1 class="truncate text-sm font-semibold">{{ pageTitle }}</h1>
+          <GlobalSearch />
         </div>
         <div class="flex items-center gap-2">
           <button

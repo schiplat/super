@@ -89,6 +89,7 @@ onMounted(() => {
 
 <template>
   <div class="page-stack">
+    <h1 class="text-xl font-bold tracking-tight">Branding</h1>
     <UiNotice v-if="notice" :tone="notice.tone">{{ notice.text }}</UiNotice>
 
     <UiSection

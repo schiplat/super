@@ -225,7 +225,9 @@ async function confirmPruneApply() {
 </script>
 
 <template>
-  <div class="flex h-[calc(100vh-5rem)] flex-col overflow-hidden rounded-2xl bg-card ring-1 ring-border/60 shadow-[0_1px_2px_hsl(220_20%_20%/0.04),0_2px_8px_hsl(220_20%_20%/0.03)]">
+  <div class="flex h-[calc(100vh-5rem)] flex-col gap-4">
+    <h1 class="shrink-0 text-xl font-bold tracking-tight">Stacks</h1>
+    <div class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl bg-card ring-1 ring-border/60 shadow-[0_1px_2px_hsl(220_20%_20%/0.04),0_2px_8px_hsl(220_20%_20%/0.03)]">
 
     <!-- Toolbar Area -->
     <div class="border-b border-border/40">
@@ -435,5 +437,6 @@ async function confirmPruneApply() {
         <UiButton @click="showResultModal = false">Close</UiButton>
       </div>
     </UiDialog>
+  </div>
   </div>
 </template>

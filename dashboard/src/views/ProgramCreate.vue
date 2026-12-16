@@ -2,7 +2,7 @@
 import { ref, reactive, computed, onMounted, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import {
-  Save, ArrowLeft, Trash2, Terminal, Zap,
+  Save, Trash2, Terminal, Zap,
   Cpu, Activity, Clock, Layers, Box, AlertTriangle, ExternalLink, Copy, Check, Eye
 } from 'lucide-vue-next';
 import apiClient from '@/api/client';
@@ -15,6 +15,7 @@ import UiDialog from '@/components/ui/UiDialog.vue';
 import UiNotice from '@/components/ui/UiNotice.vue';
 import UiSwitch from '@/components/ui/UiSwitch.vue';
 import FormAnchorRail from '@/components/FormAnchorRail.vue';
+import PageBreadcrumb from '@/components/PageBreadcrumb.vue';
 import ProgramDependencyFields from '@/components/ProgramDependencyFields.vue';
 import ProgramSectionCard from '@/components/ProgramSectionCard.vue';
 
@@ -400,7 +401,9 @@ async function handleSubmit() {
 </script>
 
 <template>
-  <div class="lg:grid lg:grid-cols-[13rem_1fr] lg:gap-6">
+  <div>
+    <PageBreadcrumb :items="[{ label: 'Programs', to: '/programs' }, { label: 'New Program' }]" />
+    <div class="lg:grid lg:grid-cols-[13rem_1fr] lg:gap-6">
     <!-- Anchor rail (shared component) -->
     <FormAnchorRail
       :sections="visibleSections"
@@ -412,17 +415,6 @@ async function handleSubmit() {
 
     <!-- Main column -->
     <div class="min-w-0">
-      <!-- Compact header for narrow screens, where the rail is hidden -->
-      <div class="mb-6 flex items-center gap-3 lg:hidden">
-        <button class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground" @click="router.back()">
-          <ArrowLeft class="w-4 h-4" />
-        </button>
-        <div>
-          <h1 class="text-base font-semibold tracking-tight">New Program</h1>
-          <p class="text-xs text-muted-foreground">Only Run is required — everything else has safe defaults.</p>
-        </div>
-      </div>
-
       <UiNotice v-if="submitError" tone="danger" class="mb-6">{{ submitError }}</UiNotice>
 
       <div class="space-y-6 pb-24">
@@ -960,5 +952,6 @@ async function handleSubmit() {
         </UiButton>
       </div>
     </UiDialog>
+    </div>
   </div>
 </template>

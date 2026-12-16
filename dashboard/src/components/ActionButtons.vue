@@ -3,16 +3,18 @@ import { computed, ref, nextTick } from 'vue';
 import { useProgramStore } from '@/stores/program';
 import { useAuthStore } from '@/stores/auth';
 import type { ProcessStatus } from '@/types';
-import { Trash2, RotateCw, Loader2, Play, Square, AlertTriangle, MoreHorizontal, RefreshCw } from 'lucide-vue-next';
+import { Trash2, RotateCw, Loader2, Play, Square, AlertTriangle, MoreHorizontal, RefreshCw, Zap } from 'lucide-vue-next';
 import apiClient from '@/api/client';
 import UiButton from '@/components/ui/UiButton.vue';
 import UiDialog from '@/components/ui/UiDialog.vue';
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   id: string;
   status: ProcessStatus;
   name?: string;
-}>();
+  /** 'compact' = inline row actions (default, list rows); 'hero' = expanded button group for the detail hero. */
+  mode?: 'compact' | 'hero';
+}>(), { mode: 'compact' });
 
 const store = useProgramStore();
 const authStore = useAuthStore();
@@ -118,7 +120,7 @@ const programLabel = computed(() => {
 </script>
 
 <template>
-  <div class="flex items-center justify-end gap-0.5">
+  <div v-if="mode === 'compact'" class="flex items-center justify-end gap-0.5">
     <!-- Start -->
     <button
       v-if="showLifecycle"
@@ -204,17 +206,91 @@ const programLabel = computed(() => {
         </div>
       </Teleport>
     </div>
-
-    <!-- Confirmation Dialog -->
-    <UiDialog :open="showModal" @update:open="val => showModal = val" :title="modalContent.title">
-      <template #description>
-        {{ modalContent.msg }}
-      </template>
-      <p class="mt-1 font-bold text-foreground">{{ programLabel }}</p>
-      <div class="mt-4 flex items-center justify-end gap-2">
-        <UiButton variant="secondary" @click="showModal = false">Cancel</UiButton>
-        <UiButton :variant="modalContent.variant" @click="executeAction">Confirm</UiButton>
-      </div>
-    </UiDialog>
   </div>
+
+  <!-- Hero mode: expanded action group (Hot Reload / Restart / Start|Stop / extras / Delete) -->
+  <div v-else class="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+    <!-- Hot Reload (SIGHUP) -->
+    <button
+      v-if="showLifecycle && isRunning"
+      type="button"
+      class="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-[8px] text-xs font-medium border border-border bg-card text-foreground transition-colors hover:bg-muted/60 disabled:opacity-40 disabled:pointer-events-none"
+      :disabled="!canRestart || hotReloading"
+      title="Hot Reload (SIGHUP)"
+      @click="hotReload"
+    >
+      <Loader2 v-if="hotReloading" class="w-3.5 h-3.5 animate-spin" />
+      <Zap v-else class="w-3.5 h-3.5" />
+      Hot Reload
+    </button>
+
+    <!-- Restart -->
+    <button
+      v-if="showLifecycle && isRunning"
+      type="button"
+      class="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-[8px] text-xs font-medium border border-border bg-card text-foreground transition-colors hover:bg-muted/60 disabled:opacity-40 disabled:pointer-events-none"
+      :disabled="!canRestart"
+      @click="openDialog('restart')"
+    >
+      <Loader2 v-if="currentAction === 'restart'" class="w-3.5 h-3.5 animate-spin" />
+      <RotateCw v-else class="w-3.5 h-3.5" />
+      Restart
+    </button>
+
+    <!-- Start -->
+    <button
+      v-if="showLifecycle && !isRunning"
+      type="button"
+      class="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-[8px] text-xs font-medium bg-success/10 text-success transition-colors hover:bg-success/16 disabled:opacity-40 disabled:pointer-events-none"
+      :disabled="!canStart"
+      @click="openDialog('start')"
+    >
+      <Loader2 v-if="currentAction === 'start'" class="w-3.5 h-3.5 animate-spin" />
+      <Play v-else class="w-3.5 h-3.5 fill-current" />
+      Start
+    </button>
+
+    <!-- Stop -->
+    <button
+      v-if="showLifecycle && isRunning"
+      type="button"
+      class="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-[8px] text-xs font-medium border border-destructive/30 bg-card text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-40 disabled:pointer-events-none"
+      :disabled="!canStop"
+      @click="openDialog('stop')"
+    >
+      <Loader2 v-if="currentAction === 'stop'" class="w-3.5 h-3.5 animate-spin" />
+      <Square v-else class="w-3.5 h-3.5 fill-current" />
+      Stop
+    </button>
+
+    <!-- Host-provided icon actions (e.g. Refresh / Edit) sit before the destructive separator -->
+    <slot name="hero-extra" />
+
+    <template v-if="showDelete">
+      <span class="w-px h-5 bg-border/70 mx-0.5" aria-hidden="true"></span>
+      <button
+        type="button"
+        class="inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors"
+        :class="canDelete ? 'text-muted-foreground hover:bg-destructive/10 hover:text-destructive' : 'text-muted-foreground/30 pointer-events-none'"
+        :disabled="!canDelete"
+        :title="canDelete ? 'Delete configuration' : 'Stop the program first to delete'"
+        @click="openDialog('remove')"
+      >
+        <Loader2 v-if="currentAction === 'remove'" class="w-4 h-4 animate-spin" />
+        <Trash2 v-else class="w-4 h-4" />
+      </button>
+    </template>
+  </div>
+
+  <!-- Confirmation Dialog -->
+  <UiDialog :open="showModal" @update:open="val => showModal = val" :title="modalContent.title">
+    <template #description>
+      {{ modalContent.msg }}
+    </template>
+    <p class="mt-1 font-bold text-foreground">{{ programLabel }}</p>
+    <div class="mt-4 flex items-center justify-end gap-2">
+      <UiButton variant="secondary" @click="showModal = false">Cancel</UiButton>
+      <UiButton :variant="modalContent.variant" @click="executeAction">Confirm</UiButton>
+    </div>
+  </UiDialog>
 </template>

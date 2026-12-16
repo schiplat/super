@@ -182,6 +182,16 @@ const hasActiveFilters = computed(() => activeFilter.value !== 'ALL' || !!select
 
 <template>
   <div class="space-y-6">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <h1 class="text-xl font-bold tracking-tight">Programs</h1>
+      <router-link v-if="authStore.canOperate && store.programs.length > 0" to="/programs/new">
+        <UiButton size="sm" class="gap-2 whitespace-nowrap">
+          <Plus class="h-4 w-4" />
+          <span class="hidden md:inline">New Program</span><span class="md:hidden">New</span>
+        </UiButton>
+      </router-link>
+    </div>
+
     <UiNotice v-if="store.error" tone="danger">
       <div class="flex items-center gap-3">
         <span class="flex-1">{{ store.error }}</span>
@@ -245,13 +255,6 @@ const hasActiveFilters = computed(() => activeFilter.value !== 'ALL' || !!select
                 <Network class="h-4 w-4" />
               </button>
             </div>
-
-            <router-link v-if="authStore.canOperate" to="/programs/new">
-              <UiButton size="sm" class="gap-2 whitespace-nowrap">
-                <Plus class="h-4 w-4" />
-                <span class="hidden md:inline">New Program</span><span class="md:hidden">New</span>
-              </UiButton>
-            </router-link>
 
             <select v-model="selectedGroup" class="field-control field-control-sm w-40">
               <option value="">All groups</option>

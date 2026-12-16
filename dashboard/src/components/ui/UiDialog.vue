@@ -22,15 +22,20 @@ const props = withDefaults(
   defineProps<{
     title: string
     description?: string
-    /** Panel width. Default `md` (~28rem); `lg` for denser content like apply diffs. */
-    size?: 'md' | 'lg'
+    /**
+     * Panel width. Default `md` (~28rem); `lg` (~32rem) for denser content;
+     * `xl` (~42rem) for two-column forms such as notification channels.
+     */
+    size?: 'md' | 'lg' | 'xl'
   }>(),
   { size: 'md' },
 )
 
-const widthClass = computed(() =>
-  props.size === 'lg' ? 'max-w-lg' : 'max-w-md',
-)
+const panelSizeClass = computed(() => {
+  if (props.size === 'xl') return 'max-w-2xl max-h-[min(90vh,780px)]'
+  if (props.size === 'lg') return 'max-w-lg max-h-[min(90vh,640px)]'
+  return 'max-w-md max-h-[min(90vh,640px)]'
+})
 </script>
 
 <template>
@@ -42,8 +47,8 @@ const widthClass = computed(() =>
       <DialogContent
         :class="
           cn(
-            'fixed left-1/2 top-1/2 z-[200] flex max-h-[min(90vh,640px)] w-full -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl bg-card shadow-[0_24px_64px_rgba(28,25,23,0.18)] focus:outline-hidden',
-            widthClass,
+            'fixed left-1/2 top-1/2 z-[200] flex w-full -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl bg-card shadow-[0_24px_64px_rgba(28,25,23,0.18)] focus:outline-hidden',
+            panelSizeClass,
           )
         "
         :aria-describedby="undefined"
@@ -67,8 +72,11 @@ const widthClass = computed(() =>
             <X class="h-4 w-4" />
           </button>
         </div>
-        <div class="overflow-y-auto px-5 pb-5 pt-3">
+        <div class="min-h-0 overflow-y-auto px-5 pb-5 pt-3">
           <slot />
+        </div>
+        <div v-if="$slots.footer" class="shrink-0 border-t border-border/50 px-5 py-3.5">
+          <slot name="footer" />
         </div>
       </DialogContent>
     </DialogPortal>

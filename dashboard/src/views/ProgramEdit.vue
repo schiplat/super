@@ -14,6 +14,7 @@ import UiSwitch from '@/components/ui/UiSwitch.vue';
 import ProgramDependencyFields from '@/components/ProgramDependencyFields.vue';
 import ProgramSectionCard from '@/components/ProgramSectionCard.vue';
 import FormAnchorRail from '@/components/FormAnchorRail.vue';
+import PageBreadcrumb from '@/components/PageBreadcrumb.vue';
 import UiButton from '@/components/ui/UiButton.vue';
 import UiNotice from '@/components/ui/UiNotice.vue';
 import { alertDialog } from '@/lib/app-dialog';
@@ -507,6 +508,12 @@ const sectionDone = computed<Record<string, boolean>>(() => ({
 }));
 
 const railRef = ref<InstanceType<typeof FormAnchorRail> | null>(null);
+
+const breadcrumb = computed(() => [
+  { label: 'Programs', to: '/programs' },
+  { label: form.name || programId.slice(0, 8) || 'Program' },
+  { label: 'Edit' },
+]);
 function scrollToSection(key: string) {
   railRef.value?.scrollToSection(key);
 }
@@ -519,7 +526,9 @@ function scrollToSection(key: string) {
     <span class="text-foreground/50 font-medium">Loading configuration...</span>
   </div>
 
-  <div v-else class="lg:grid lg:grid-cols-[13rem_1fr] lg:gap-6">
+  <div v-else>
+    <PageBreadcrumb :items="breadcrumb" />
+    <div class="lg:grid lg:grid-cols-[13rem_1fr] lg:gap-6">
     <FormAnchorRail
       :sections="visibleSections"
       :done="sectionDone"
@@ -1027,6 +1036,7 @@ function scrollToSection(key: string) {
           </UiButton>
         </div>
       </div>
+    </div>
     </div>
   </div>
 </template>

@@ -453,6 +453,7 @@ onMounted(async () => {
 
 <template>
   <div class="page-stack">
+    <h1 class="text-xl font-bold tracking-tight">SSO</h1>
     <UiNotice v-if="notice" :tone="notice.tone">{{ notice.text }}</UiNotice>
 
     <div

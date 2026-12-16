@@ -5,7 +5,7 @@ import {
   X, Terminal as TerminalIcon, FileText, Cpu,
   Copy, Check, Folder, User, PlayCircle, Layers, Activity,
   Link2, TerminalSquare, AlertTriangle, Clock, Edit, Gauge, RefreshCw, History,
-  ChevronLeft, ChevronRight, ArrowDown, ArrowUp, ArrowLeft
+  ChevronLeft, ChevronRight, ArrowDown, ArrowUp
 } from 'lucide-vue-next';
 import { useProgramStore } from '@/stores/program';
 import { useAuthStore } from '@/stores/auth';
@@ -387,15 +387,16 @@ function formatUptime(sec?: number): string {
 
       <!-- Hero: identity + live tiles -->
       <div class="px-5 md:px-7 pt-5 shrink-0">
-        <div class="flex items-start gap-3">
+        <div class="flex items-start gap-3 flex-wrap">
+          <!-- Inline page mode relies on the in-content breadcrumb for navigation. -->
           <button
+            v-if="!inline"
             type="button"
             class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground shrink-0 mt-0.5"
-            :title="inline ? 'Back to programs' : 'Close'"
+            title="Close"
             @click="close"
           >
-            <ArrowLeft v-if="inline" class="w-4 h-4" />
-            <X v-else class="w-4 h-4" />
+            <X class="w-4 h-4" />
           </button>
           <div class="min-w-0 flex-1">
             <div class="flex items-center gap-2 min-w-0">
@@ -431,26 +432,33 @@ function formatUptime(sec?: number): string {
               <span v-if="summaryData?.group" class="text-xs text-muted-foreground">{{ summaryData.group }}</span>
             </div>
           </div>
-          <div class="flex items-center gap-1 shrink-0">
-            <button
-              type="button"
-              class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground"
-              :disabled="refreshingDetail"
-              title="Refresh status"
-              @click="refreshDetailNow"
-            >
-              <RefreshCw class="w-4 h-4" :class="{ 'animate-spin': refreshingDetail }" />
-            </button>
-            <button
-              v-if="authStore.canManage"
-              type="button"
-              class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground"
-              title="Edit configuration"
-              @click="goToEdit"
-            >
-              <Edit class="w-4 h-4" />
-            </button>
-          </div>
+          <ActionButtons
+            mode="hero"
+            :id="processId ?? ''"
+            :status="programStatus || 'Stopped'"
+            :name="summaryData?.name ?? undefined"
+          >
+            <template #hero-extra>
+              <button
+                type="button"
+                class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground disabled:opacity-40"
+                :disabled="refreshingDetail"
+                title="Refresh status"
+                @click="refreshDetailNow"
+              >
+                <RefreshCw class="w-4 h-4" :class="{ 'animate-spin': refreshingDetail }" />
+              </button>
+              <button
+                v-if="authStore.canManage"
+                type="button"
+                class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground"
+                title="Edit configuration"
+                @click="goToEdit"
+              >
+                <Edit class="w-4 h-4" />
+              </button>
+            </template>
+          </ActionButtons>
         </div>
 
         <!-- Metric tiles: live facts only (a stopped/fatal program has none) -->
@@ -805,11 +813,6 @@ function formatUptime(sec?: number): string {
           </div>
         </div>
 
-      </div>
-
-      <!-- Pinned action bar -->
-      <div class="shrink-0 border-t border-border bg-background/95 backdrop-blur px-4 py-3">
-        <ActionButtons :id="processId ?? ''" :status="programStatus || 'Stopped'" :name="summaryData?.name ?? undefined" />
       </div>
     </div>
   </div>
