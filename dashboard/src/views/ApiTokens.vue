@@ -6,7 +6,7 @@
  * Admin may renew any token and retire the static break-glass secret once an
  * Admin token exists.
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { Check, Copy, Plus, RefreshCw } from 'lucide-vue-next'
 import apiClient from '@/api/client'
@@ -33,7 +33,9 @@ const showCreateToken = ref(false)
 const newTokenName = ref('')
 const newTokenRole = ref<SsoRole>('viewer')
 const newTokenPurpose = ref<'personal' | 'automation'>('personal')
-const /** 'none' | 'date' */ expiryMode = ref<'none' | 'date'>('none')
+/** Personal tokens default to a 90-day lifetime; never-expiring is opt-in. */
+const DEFAULT_PERSONAL_TOKEN_TTL_DAYS = 90
+const /** 'none' | 'date' */ expiryMode = ref<'none' | 'date'>('date')
 const newTokenExpiryDate = ref('')
 const creatingToken = ref(false)
 const createTokenError = ref('')
@@ -150,11 +152,22 @@ function openCreateToken() {
   newTokenName.value = ''
   newTokenRole.value = 'viewer'
   newTokenPurpose.value = 'personal'
-  expiryMode.value = 'none'
-  newTokenExpiryDate.value = ''
+  expiryMode.value = 'date'
+  newTokenExpiryDate.value = isoDatePlusDays(DEFAULT_PERSONAL_TOKEN_TTL_DAYS)
   createTokenError.value = ''
   showCreateToken.value = true
 }
+
+/** Personal tokens default to 90 days; automation tokens stay flexible. */
+watch(newTokenPurpose, (purpose) => {
+  if (purpose === 'personal') {
+    expiryMode.value = 'date'
+    newTokenExpiryDate.value = isoDatePlusDays(DEFAULT_PERSONAL_TOKEN_TTL_DAYS)
+  } else {
+    expiryMode.value = 'none'
+    newTokenExpiryDate.value = ''
+  }
+})
 
 async function createToken() {
   const name = newTokenName.value.trim()
@@ -277,9 +290,14 @@ async function copyRevealedToken() {
 
 /** Earliest pickable expiry date: today (the token would expire tonight). */
 function todayIso(): string {
-  const now = new Date()
+  return isoDatePlusDays(0)
+}
+
+function isoDatePlusDays(days: number): string {
+  const date = new Date()
+  date.setDate(date.getDate() + days)
   const pad = (n: number) => String(n).padStart(2, '0')
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
 }
 
 onMounted(() => {
@@ -469,7 +487,14 @@ onMounted(() => {
             <option value="admin">Admin — everything, including tokens</option>
           </select>
         </UiField>
-        <UiField label="Expiry">
+        <UiField
+          label="Expiry"
+          :hint="
+            newTokenPurpose === 'personal'
+              ? 'Personal tokens default to 90 days. Choose “No expiry” only when you really need a permanent credential.'
+              : 'Automation tokens do not expire by default — pick a date for least privilege.'
+          "
+        >
           <div class="space-y-2">
             <label class="flex items-center gap-2 text-sm">
               <input v-model="expiryMode" type="radio" value="none" class="accent-foreground" />
