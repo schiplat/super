@@ -273,6 +273,36 @@ pub fn audit_instance(root: &Path, cfg: &ServerConfig) -> PermissionAudit {
         PathKind::Secret,
     );
 
+    // Operation audit stream (`audit.jsonl*` / legacy `audit.log*`) and the
+    // optional HMAC key file are credentials-grade files.
+    let audit_dir = match &cfg.audit.dir {
+        Some(dir) => crate::resolve_storage_path(root, dir),
+        None => storage.log_dir.clone(),
+    };
+    push_target(&mut targets, audit_dir.clone(), PathKind::Writable);
+    push_target(
+        &mut targets,
+        audit_dir.join("audit.jsonl"),
+        PathKind::Secret,
+    );
+    push_target(&mut targets, audit_dir.join("audit.log"), PathKind::Secret);
+    if let Ok(entries) = std::fs::read_dir(&audit_dir) {
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if name.starts_with("audit.jsonl.") || name.starts_with("audit.log.") {
+                push_target(&mut targets, entry.path(), PathKind::Secret);
+            }
+        }
+    }
+    if let Some(key_file) = &cfg.audit.hmac_key_file {
+        push_target(
+            &mut targets,
+            crate::resolve_storage_path(root, key_file),
+            PathKind::Secret,
+        );
+    }
+
     let plugins_dir = root.join("plugins");
     push_target(&mut targets, plugins_dir.clone(), PathKind::Writable);
     if let Ok(entries) = std::fs::read_dir(&plugins_dir) {
@@ -305,11 +335,20 @@ pub fn audit_instance(root: &Path, cfg: &ServerConfig) -> PermissionAudit {
 
     let mut audit = PermissionAudit::default();
     for (path, kind) in targets {
-        // `Ok(None)` is a missing path; `Err` is a mode we cannot stat (a
-        // parent directory denies us). Neither supports an assertion.
-        if let Ok(Some(finding)) = inspect(&path, kind) {
-            audit.checked += 1;
-            audit.findings.push(finding);
+        // `Ok(None)` is a missing or clean path; `Err` is a mode we cannot stat
+        // (a parent directory denies us). Count every existing path so the
+        // doctor report reflects what was actually inspected.
+        match inspect(&path, kind) {
+            Ok(Some(finding)) => {
+                audit.checked += 1;
+                audit.findings.push(finding);
+            }
+            Ok(None) => {
+                if path.exists() {
+                    audit.checked += 1;
+                }
+            }
+            Err(_) => {}
         }
     }
     audit.findings.sort_by(|a, b| {

@@ -150,6 +150,36 @@ fn audit_instance_only_reports_paths_that_exist() {
 }
 
 #[test]
+fn audit_stream_and_hmac_key_are_checked() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    write_mode(root, "logs/audit.jsonl", 0o644);
+    write_mode(root, "logs/audit.log.20261217T000000Z", 0o640);
+    write_mode(root, "conf/audit.hmac.key", 0o644);
+
+    let mut cfg = test_config(None, None);
+    cfg.audit.hmac_key_file = Some(std::path::PathBuf::from("conf/audit.hmac.key"));
+    let audit = audit_instance(root, &cfg);
+
+    let find = |name: &str| {
+        audit
+            .findings
+            .iter()
+            .find(|f| f.path.ends_with(name))
+            .map(|f| f.severity)
+    };
+    assert_eq!(find("audit.jsonl"), Some(PermissionSeverity::Warning));
+    assert_eq!(
+        find("audit.log.20261217T000000Z"),
+        Some(PermissionSeverity::Warning)
+    );
+    assert_eq!(
+        find("conf/audit.hmac.key"),
+        Some(PermissionSeverity::Warning)
+    );
+}
+
+#[test]
 fn config_file_is_skipped_without_a_live_auth_secret() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
