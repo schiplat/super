@@ -75,8 +75,7 @@ pub fn compute_hash(prev_hash: &str, record: &Value) -> String {
 
 /// `HMAC-SHA256(key, hash)` as lowercase hex.
 pub fn compute_hmac(key: &[u8], hash: &str) -> String {
-    let mut mac =
-        HmacSha256::new_from_slice(key).expect("HMAC-SHA256 accepts keys of any length");
+    let mut mac = HmacSha256::new_from_slice(key).expect("HMAC-SHA256 accepts keys of any length");
     mac.update(hash.as_bytes());
     hex::encode(mac.finalize().into_bytes())
 }
@@ -374,7 +373,11 @@ mod tests {
         let (line2, _) = record(2, &prev, None, "http.request");
         // Edit line 2's event without recomputing the hash.
         let tampered = line2.replace("http.request", "http.denied");
-        std::fs::write(dir.path().join("audit.jsonl"), format!("{line1}\n{tampered}\n")).unwrap();
+        std::fs::write(
+            dir.path().join("audit.jsonl"),
+            format!("{line1}\n{tampered}\n"),
+        )
+        .unwrap();
 
         let report = verify_dir(dir.path(), None);
         assert!(!report.ok);
@@ -398,7 +401,11 @@ mod tests {
         prev = h2;
         let (line3, _) = record(3, &prev, None, "c");
         // Drop record 2.
-        std::fs::write(dir.path().join("audit.jsonl"), format!("{line1}\n{line3}\n")).unwrap();
+        std::fs::write(
+            dir.path().join("audit.jsonl"),
+            format!("{line1}\n{line3}\n"),
+        )
+        .unwrap();
 
         let report = verify_dir(dir.path(), None);
         assert!(!report.ok);

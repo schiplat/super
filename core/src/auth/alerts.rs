@@ -82,16 +82,14 @@ impl State {
         if !due {
             return;
         }
-        self.failed
-            .retain(|_, q| {
-                prune(q, now, cfg.failed_window);
-                !q.is_empty()
-            });
-        self.denied
-            .retain(|_, q| {
-                prune(q, now, cfg.denied_window);
-                !q.is_empty()
-            });
+        self.failed.retain(|_, q| {
+            prune(q, now, cfg.failed_window);
+            !q.is_empty()
+        });
+        self.denied.retain(|_, q| {
+            prune(q, now, cfg.denied_window);
+            !q.is_empty()
+        });
         // Hard cap on tracked keys (defense against key flooding).
         if self.failed.len() > 10_000 {
             self.failed.clear();
@@ -138,13 +136,7 @@ impl State {
 
     fn record_denied(&mut self, key: &str, now: Instant, cfg: &Thresholds) -> Option<usize> {
         self.sweep(now, cfg);
-        Self::hit(
-            &mut self.denied,
-            key,
-            now,
-            cfg.denied_window,
-            cfg.denied,
-        )
+        Self::hit(&mut self.denied, key, now, cfg.denied_window, cfg.denied)
     }
 }
 
@@ -235,9 +227,7 @@ pub fn on_auth_event(kind: &str, detail: Option<&str>) {
         "token_revoked" => ("token_revoked", "info"),
         "token_role_changed" => ("token_role_changed", "warning"),
         "auth_secret_disabled" => ("auth_secret_disabled", "warning"),
-        "config_changed" | "gate_changed" | "secret_rotated" => {
-            ("sso_config_changed", "warning")
-        }
+        "config_changed" | "gate_changed" | "secret_rotated" => ("sso_config_changed", "warning"),
         _ => return,
     };
     let detail = detail.unwrap_or("").trim().to_string();

@@ -55,10 +55,7 @@ fn record_ts(record: &Value) -> Option<u64> {
 }
 
 fn non_empty(value: &Option<String>) -> Option<&str> {
-    value
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
+    value.as_deref().map(str::trim).filter(|s| !s.is_empty())
 }
 
 fn matches(record: &Value, raw_lower: &str, params: &AuditQueryParams) -> bool {

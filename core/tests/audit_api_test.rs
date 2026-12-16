@@ -142,7 +142,11 @@ async fn audit_api_queries_exports_and_verifies() {
     assert!(text.contains("needle-created"));
 
     // Chain verifies before tampering.
-    let response = app.clone().oneshot(get("/api/v1/audit/verify")).await.unwrap();
+    let response = app
+        .clone()
+        .oneshot(get("/api/v1/audit/verify"))
+        .await
+        .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     let body = axum::body::to_bytes(response.into_body(), usize::MAX)
         .await
@@ -155,9 +159,17 @@ async fn audit_api_queries_exports_and_verifies() {
     let dir = install_once();
     let path = dir.path().join("audit.jsonl");
     let content = std::fs::read_to_string(&path).unwrap();
-    std::fs::write(&path, content.replace("/programs/a/start", "/programs/a/stop")).unwrap();
+    std::fs::write(
+        &path,
+        content.replace("/programs/a/start", "/programs/a/stop"),
+    )
+    .unwrap();
 
-    let response = app.clone().oneshot(get("/api/v1/audit/verify")).await.unwrap();
+    let response = app
+        .clone()
+        .oneshot(get("/api/v1/audit/verify"))
+        .await
+        .unwrap();
     let body = axum::body::to_bytes(response.into_body(), usize::MAX)
         .await
         .unwrap();

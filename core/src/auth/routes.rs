@@ -175,9 +175,9 @@ async fn create_token(
     let name = body.name.trim();
     if name.is_empty()
         || name.len() > 64
-        || !name.chars().all(|c| {
-            c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-' || c == '@'
-        })
+        || !name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-' || c == '@')
     {
         return bad_request(
             "token name must be 1-64 characters of letters, digits, '.', '_', '-' or '@'",
@@ -238,7 +238,10 @@ async fn create_token(
             email: None,
             ip: None,
             ua: None,
-            detail: Some(&format!("{name} ({role}, {purpose}) created by {}", user.name)),
+            detail: Some(&format!(
+                "{name} ({role}, {purpose}) created by {}",
+                user.name
+            )),
         })
         .await;
 

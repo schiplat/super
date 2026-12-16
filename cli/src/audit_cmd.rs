@@ -19,12 +19,7 @@ pub async fn run(ctx: &Context, action: &AuditCommands) -> anyhow::Result<()> {
             hmac_key,
             hmac_key_file,
             json,
-        } => verify_local(
-            dir.clone(),
-            hmac_key.clone(),
-            hmac_key_file.clone(),
-            *json,
-        ),
+        } => verify_local(dir.clone(), hmac_key.clone(), hmac_key_file.clone(), *json),
         AuditCommands::Export {
             from,
             to,

@@ -74,10 +74,7 @@ impl AuditConfig {
         let hmac_key = if let Some(file) = &section.hmac_key_file {
             let path = common::resolve_storage_path(root, file);
             let content = std::fs::read_to_string(&path).map_err(|e| {
-                anyhow::anyhow!(
-                    "cannot read [audit].hmac_key_file {}: {e}",
-                    path.display()
-                )
+                anyhow::anyhow!("cannot read [audit].hmac_key_file {}: {e}", path.display())
             })?;
             let key = content.trim().to_string();
             if key.is_empty() {
@@ -293,18 +290,17 @@ impl Writer {
         if self.max_file_bytes > 0 && self.jsonl_size >= self.max_file_bytes {
             rotate_file(&self.jsonl_path, &mut self.jsonl_file, &mut self.jsonl_size);
         }
-        let (line, hash) = seal_record(
-            self.seq,
-            &self.prev_hash,
-            self.hmac_key.as_deref(),
-            record,
-        );
+        let (line, hash) = seal_record(self.seq, &self.prev_hash, self.hmac_key.as_deref(), record);
         self.seq += 1;
         self.prev_hash = hash;
         self.write_jsonl(&line, critical);
         if let Some(legacy_line) = legacy {
             if self.max_file_bytes > 0 && self.legacy_size >= self.max_file_bytes {
-                rotate_file(&self.legacy_path, &mut self.legacy_file, &mut self.legacy_size);
+                rotate_file(
+                    &self.legacy_path,
+                    &mut self.legacy_file,
+                    &mut self.legacy_size,
+                );
             }
             self.write_legacy(&legacy_line);
         }
@@ -446,8 +442,8 @@ fn prune_rotated(dir: &Path, retention_days: u64) {
     if retention_days == 0 {
         return;
     }
-    let Some(cutoff) = SystemTime::now()
-        .checked_sub(Duration::from_secs(retention_days.saturating_mul(86_400)))
+    let Some(cutoff) =
+        SystemTime::now().checked_sub(Duration::from_secs(retention_days.saturating_mul(86_400)))
     else {
         return;
     };
@@ -712,10 +708,7 @@ pub fn log_auth_event(
     ua: Option<&str>,
     detail: Option<&str>,
 ) {
-    emit_critical(
-        auth_event_record(kind, sub, email, ip, ua, detail),
-        None,
-    );
+    emit_critical(auth_event_record(kind, sub, email, ip, ua, detail), None);
     super::alerts::on_auth_event(kind, detail);
 }
 
@@ -811,7 +804,11 @@ pub fn system_record(event: &SystemEvent) -> (Value, String) {
             summary,
             detail: body,
         } => {
-            let outcome = if severity == "error" { "error" } else { "warning" };
+            let outcome = if severity == "error" {
+                "error"
+            } else {
+                "warning"
+            };
             (
                 "audit.alert",
                 None,
@@ -1012,7 +1009,10 @@ mod tests {
         assert_eq!(record["outcome"], "denied");
         assert_eq!(record["actor"]["name"], "alice");
         assert_eq!(record["status"], 403);
-        assert_eq!(record["detail"], "role is not allowed to perform that action");
+        assert_eq!(
+            record["detail"],
+            "role is not allowed to perform that action"
+        );
     }
 
     #[test]

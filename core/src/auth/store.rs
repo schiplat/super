@@ -796,12 +796,13 @@ impl AuthStore {
         id: &str,
         role: &str,
     ) -> anyhow::Result<Option<ApiTokenRow>> {
-        let result = sqlx::query("UPDATE api_tokens SET role = ? WHERE id = ? AND revoked_at IS NULL")
-            .bind(role)
-            .bind(id)
-            .execute(&self.pool)
-            .await
-            .context("update api token role")?;
+        let result =
+            sqlx::query("UPDATE api_tokens SET role = ? WHERE id = ? AND revoked_at IS NULL")
+                .bind(role)
+                .bind(id)
+                .execute(&self.pool)
+                .await
+                .context("update api token role")?;
         if result.rows_affected() == 0 {
             return Ok(None);
         }
@@ -1077,7 +1078,12 @@ impl AuthStore {
         // insert fails, the security event is still recorded in the
         // authoritative audit trail.
         super::audit::log_auth_event(
-            event.kind, event.sub, event.email, event.ip, event.ua, event.detail,
+            event.kind,
+            event.sub,
+            event.email,
+            event.ip,
+            event.ua,
+            event.detail,
         );
         sqlx::query(
             "INSERT INTO auth_events (at, kind, sub, email, ip, ua, detail) \
