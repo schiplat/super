@@ -23,7 +23,7 @@ port = 9002
 ```
 
 > [!CAUTION]
-> Default loopback bind keeps the API open for local CLI/scripts. Non-loopback binds **require** an auth gate — a non-empty [`auth_secret`](/docs/02-essentials/authentication/#admin-secret) or [OIDC SSO](/docs/02-essentials/sso/) — or the daemon refuses to start. Named API tokens (`su_…`), viewer/operator/admin roles, SSO, and the operation audit log (`logs/audit.log`) are built into `superd` in every edition. Prefer a firewall or reverse proxy if you expose the API.
+> Default loopback bind keeps the API open for local CLI/scripts. Non-loopback binds **require** an auth gate — a non-empty [`auth_secret`](/docs/02-essentials/authentication/#admin-secret) or [OIDC SSO](/docs/02-essentials/sso/) — or the daemon refuses to start. Named API tokens (`su_…`), viewer/operator/admin roles, SSO, and the operation audit stream (`logs/audit.jsonl`) are built into `superd` in every edition. Prefer a firewall or reverse proxy if you expose the API.
 
 If you use the repo's [example config](https://github.com/schiplat/super/blob/master/examples/demo/conf/super.toml), it also binds to port **9002** — keep CLI/API URLs in sync with your `super.toml`.
 

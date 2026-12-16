@@ -21,6 +21,7 @@ Every event emitted by `superd` has a stable type name and a structured payload.
 | `system_shutdown` | `SystemShutdown` | `superd` is shutting down gracefully | *(none)* |
 | `memory_pressure` | `MemoryPressure` | Live (anonymous) memory of a limited cgroup crossed the warning threshold — process still running | `program_id`, `program_name`, `pid`, `usage_bytes`, `limit_bytes`, `warn_bytes` |
 | `memory_oom_kill` | `MemoryOomKill` | Kernel OOM-killed a limited cgroup (`memory.events` → `oom_kill` incremented) | `program_id`, `program_name`, `pid`, `usage_bytes`, `limit_bytes`, `anon_bytes` |
+| `audit_alert` | `AuditAlert` | Security audit rule fired (failed-login threshold, denied spike, token lifecycle, `auth_secret` disabled, SSO config changed) | `rule`, `severity`, `summary`, `detail` |
 
 ### Record-only events
 
@@ -41,6 +42,7 @@ The following events are written to the [event history](/docs/03-orchestration/e
 * **`process_recovered`**: Only emitted after a prior crash/backoff (`alert_pending_recovery`). A clean first start does not emit recovery.
 * **`health_restart`**: Emitted when a health check fails `max_failures` times in a row (see [Health Checks](/docs/03-orchestration/health-checks)). It fires *before* the restart, and the process is restarted regardless of `autorestart`/`exitcodes` (those only govern exit handling). After `retry_limit` health restarts the process goes Fatal (`process_fatal`) instead.
 * **Cron jobs**: exit `0` → stopped quietly; non-zero exit → `process_fatal`.
+* **`audit_alert`**: raised by the built-in audit alert rules (see [Operation Audit — Alerts](/docs/05-advanced-management/operation-audit#alerts)). It is written to the audit stream as `audit.alert` and dispatched to `[[event_hooks]]` and the licensed `notify` plugin like any other system event.
 
 ## JSON shape (internal)
 
@@ -79,6 +81,7 @@ Events feed three consumption paths:
 | Mechanism | Config location | Scope | Requires | See |
 | :--- | :--- | :--- | :--- | :--- |
 | **Event history** | `[storage] events_file` / `events_keep_days` | Persistent record of all events | OSS | [Event History](/docs/03-orchestration/events/history) |
+| **Operation audit stream** | `[audit]` | Hash-chained `logs/audit.jsonl` (system events, API mutations, auth events, alerts) | OSS | [Operation Audit](/docs/05-advanced-management/operation-audit) |
 | **Event hooks** | `super.toml` → `[[event_hooks]]` | Global, filter by `events` + `programs` | OSS | [Event Hooks](/docs/03-orchestration/events/hooks) |
 | **Webhook notifications** | `conf/notify.toml` → `[[channels]]` | Global channels, filter by `triggers` | 💎 `notify` plugin | [Event Notifications](/docs/05-advanced-management/event-notifications) |
 | **Rust `Extension::on_event`** | Compile-time or licensed plugin | Global | Plugin / custom build | — |

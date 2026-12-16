@@ -35,7 +35,7 @@ The instance root is resolved from `SUPER_ROOT` first, then the binary's directo
 | `conf/notify.toml` | Licensed notify plugin config (optional) |
 | `data/` | Persisted registry / auth state |
 | `data/auth.db` | SSO config, sessions, named API tokens (`su_…`), `auth_secret_disabled` (`auth_settings`), auth audit events. |
-| `logs/` | Daemon (`app.log`), operation audit (`audit.log`), and child process logs |
+| `logs/` | Daemon (`app.log`), operation audit (`audit.jsonl`, legacy `audit.log` mirror, rotated `audit.jsonl.*`), and child process logs |
 | `run/` | Runtime files; default pidfile `run/superd.pid` when self-daemonizing |
 | `plugins/` | Licensed `.so` / `.dylib` libraries |
 
@@ -146,6 +146,22 @@ max_backups = 5
 max_line_size_kb = 16
 timestamp = "local"
 ```
+
+## `[audit]` — operation audit stream
+
+Controls `logs/audit.jsonl` (authoritative structured audit stream), rotation/retention, chain HMAC, and audit-driven security alerts. See [Operation Audit](/docs/05-advanced-management/operation-audit).
+
+| Key | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `dir` | path | `[storage].log_dir` | Audit directory (absolute, or relative to `SUPER_ROOT`). |
+| `retention_days` | int | `180` | Delete rotated `audit.jsonl.*` / `audit.log.*` segments older than this many days; `0` keeps them forever. |
+| `max_file_mb` | int | `50` | Rotate the active file once it reaches this size (MB). |
+| `hmac_key` | string | — | Optional HMAC-SHA256 key added to every record as `hmac`. |
+| `hmac_key_file` | path | — | File containing the HMAC key (takes precedence over `hmac_key`). |
+| `alert_failed_logins` | int | `10` | Per-IP failed/throttled authentications within the window before a `failed_login_threshold` alert; `0` disables. |
+| `alert_failed_logins_window_secs` | int | `300` | Window for the failed-login threshold. |
+| `alert_denied` | int | `20` | Per-IP denied requests within the window before a `denied_spike` alert; `0` disables. |
+| `alert_denied_window_secs` | int | `300` | Window for the denied-request threshold. |
 
 ## `[include]` — program stack files
 

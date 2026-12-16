@@ -15,7 +15,7 @@ As your infrastructure grows — shared hosts, public binds, regulated environme
 ### In this section
 
 *   [**Access Control (RBAC)**](./access-control): Viewer / Operator / Admin roles for API tokens and SSO sessions (built-in).
-*   [**Operation Audit**](./operation-audit): `logs/audit.log` — every authenticated API mutation (built-in).
+*   [**Operation Audit**](./operation-audit): `logs/audit.jsonl` — hash-chained audit stream with query/export/verify, alerts, and Settings → Audit (built-in).
 *   [**Resource Isolation**](./resource-isolation): CPU and memory limits via cgroups (`isolation`, Linux).
 *   [**Event Notifications**](./event-notifications): IM/webhook alerts with **storm suppression** — cooldown, batch summaries, and cross-event inhibition (`notify`).
 

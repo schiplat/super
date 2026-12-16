@@ -16,12 +16,12 @@ description: "OSS core vs optional licensed plugins."
 | **System Stats API** | ✅ | ✅ |
 | **Event reactions** (`[[event_hooks]]`) | ✅ <br>local scripts **or** webhook POST (`command` or `url`) | ✅ <br>same hooks; optional `notify` alongside |
 | **Cron Scheduled Tasks** | ✅ | ✅ |
-| **Web Dashboard**<br>Overview, Programs, Program detail (incl. **Hot Reload**), Stacks, Events, Settings (SSO · API Tokens · Branding) — embedded in `superd` | ✅ | ✅ |
+| **Web Dashboard**<br>Overview, Programs, Program detail (incl. **Hot Reload**), Stacks, Events, Settings (SSO · API Tokens · Audit · Branding) — embedded in `superd` | ✅ | ✅ |
 | **API authentication**<br>Admin `auth_secret` + named API tokens (`su_…`, per-token role, expiry, renew) | ✅ | ✅ |
 | **SSO (OIDC)**<br>Any standards-compliant OIDC provider (Signet, our identity platform, is the recommended and test-matrix provider) | ✅ | ✅ |
 | **RBAC (User Roles)**<br>Viewer / Operator / Admin for SSO sessions and named tokens | ✅ | ✅ |
 | **Authentication audit**<br>SSO sign-in events, denied identities, session list (`data/auth.db`) | ✅ | ✅ |
-| **Operation audit log**<br>Every authenticated API mutation → `logs/audit.log` (written by `superd` core) | ✅ | ✅ |
+| **Operation audit stream**<br>Structured hash-chained `logs/audit.jsonl`: API mutations, sensitive reads, auth failures/denials, auth lifecycle, system events; query/export/verify API + CLI + Dashboard page; rotation & retention; `audit_alert` security alerts | ✅ | ✅ |
 | **Linux Cgroups Isolation**<br>`isolation` plugin (**Linux only**) | ❌ | ✅ |
 | **Alerting**<br>`notify` plugin: IM templates, multi-channel routing, [storm suppression](/docs/05-advanced-management/event-notifications#storm-suppression) | ❌ | ✅ |
 | **License** | MIT | Commercial |
@@ -45,7 +45,7 @@ To try, renew, or learn about the commercial plugin set, see **[Get Super Pro](/
 
 *   Personal projects, homelab, or local development.
 *   Embedded Dashboard and built-in auth: `auth_secret`, named API tokens (`su_…`, per-token role), viewer/operator/admin roles, and [OIDC SSO](/docs/02-essentials/sso/) (Signet recommended; any standards-compliant OIDC provider works). Loopback open by default; set `auth_secret` or enable SSO to turn auth on — required for non-loopback binds.
-*   Operation audit trail in `logs/audit.log`.
+*   Operation audit stream in `logs/audit.jsonl` (query, export, and verify via CLI or Settings → Audit).
 *   Trusted private network (VPN/VPC) with firewall in front of the API if you must expose the port.
 *   No strict per-process CPU/memory enforcement.
 

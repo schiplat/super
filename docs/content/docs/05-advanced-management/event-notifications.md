@@ -228,6 +228,7 @@ Use these strings in the `triggers` field. Full payload reference: [System Event
 | `system_shutdown` | The daemon is shutting down. |
 | `memory_pressure` | 💎 `isolation` — live memory of a limited cgroup crossed the warning threshold (pre-kill warning). |
 | `memory_oom_kill` | 💎 `isolation` — kernel OOM-killed a limited cgroup (post-kill confirmation). |
+| `audit_alert` | Security audit alert from the built-in audit rules (failed-login threshold, denied spike, token lifecycle, `auth_secret` disabled, SSO config changed). |
 | `*` | All of the above. |
 
 ---
@@ -354,6 +355,7 @@ url = "https://api.example.com/alerts"
 | `system_shutdown` | *(none)* |
 | `memory_pressure` | `program_id`, `program_name`, `pid`, `usage_bytes`, `limit_bytes`, `warn_bytes` |
 | `memory_oom_kill` | `program_id`, `program_name`, `pid`, `usage_bytes`, `limit_bytes`, `anon_bytes` |
+| `audit_alert` | `rule`, `severity`, `summary`, `detail` |
 
 > [!WARNING]
 > `payload.signal` is the terminating signal — `9` (SIGKILL) with `exit_code: null` usually means a kernel/cgroup **OOM kill** when [resource limits](/docs/05-advanced-management/resource-isolation) are enforced. With the `isolation` plugin, a dedicated `memory_oom_kill` event fires alongside for exact confirmation.

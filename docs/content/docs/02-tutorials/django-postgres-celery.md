@@ -526,7 +526,7 @@ Django releases are usually a **tree** (code + virtualenv + static assets), not 
 
 ## 10. 💎 Licensed extras (same app stack)
 
-Same binaries and `djangoapp.toml`. Authentication, RBAC, SSO, and the operation audit log (`logs/audit.log`) are already built into `superd`. A valid `[license].key` plus plugin libraries under `$SUPER_ROOT/plugins/` ([Editions](/docs/07-editions/)) add:
+Same binaries and `djangoapp.toml`. Authentication, RBAC, SSO, and the operation audit stream (`logs/audit.jsonl`) are already built into `superd`. A valid `[license].key` plus plugin libraries under `$SUPER_ROOT/plugins/` ([Editions](/docs/07-editions/)) add:
 
 | Plugin | Fit for this tutorial |
 | :--- | :--- |
