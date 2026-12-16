@@ -5,7 +5,9 @@
 //! API is open, which is why superd refuses non-loopback binds in that state.
 //! This is the only auth implementation — licensed mode uses it too.
 
+pub mod alerts;
 pub mod audit;
+pub mod audit_api;
 mod middleware;
 pub mod policy;
 mod routes;

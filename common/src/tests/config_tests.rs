@@ -54,6 +54,10 @@ fn audit_section_defaults_and_overrides() {
     assert!(cfg.audit.dir.is_none());
     assert!(cfg.audit.hmac_key.is_none());
     assert!(cfg.audit.hmac_key_file.is_none());
+    assert_eq!(cfg.audit.alert_failed_logins, 10);
+    assert_eq!(cfg.audit.alert_failed_logins_window_secs, 300);
+    assert_eq!(cfg.audit.alert_denied, 20);
+    assert_eq!(cfg.audit.alert_denied_window_secs, 300);
 
     let cfg: ServerConfig = toml::from_str(
         r#"

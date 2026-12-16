@@ -1,4 +1,5 @@
 mod args;
+mod audit_cmd;
 mod auth_cmd;
 mod check;
 mod client;
@@ -34,6 +35,23 @@ async fn main() -> anyhow::Result<()> {
     }
     if let Commands::Completions { shell } = &args.command {
         return completions::run(*shell);
+    }
+    if let Commands::Audit {
+        action:
+            args::AuditCommands::Verify {
+                dir,
+                hmac_key,
+                hmac_key_file,
+                json,
+            },
+    } = &args.command
+    {
+        return audit_cmd::verify_local(
+            dir.clone(),
+            hmac_key.clone(),
+            hmac_key_file.clone(),
+            *json,
+        );
     }
 
     let mut config = CliConfig::load();
@@ -197,6 +215,7 @@ async fn main() -> anyhow::Result<()> {
             timeout,
         } => handlers::handle_reload(&ctx, target, *wait, *timeout, batch_opts).await?,
         Commands::Token { action } => handlers::handle_token(&ctx, action).await?,
+        Commands::Audit { action } => audit_cmd::run(&ctx, action).await?,
         Commands::Apply { file, force_prune } => {
             handlers::handle_apply(&ctx, file, batch_opts, *force_prune).await?
         }

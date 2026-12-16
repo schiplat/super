@@ -48,6 +48,10 @@ pub fn required_role(method: &Method, path: &str) -> UserRole {
         || path.starts_with("/api/v1/auth/tokens")
         // Retiring the static break-glass secret changes who can sign in.
         || path.starts_with("/api/v1/auth/secret/")
+        // The audit stream is admin-only: reading it reveals every identity
+        // and operation.
+        || path == "/api/v1/audit"
+        || path.starts_with("/api/v1/audit/")
         // Branding writes change what every operator sees.
         || path.starts_with("/api/v1/branding")
         || path == "/api/v1/system/shutdown"
@@ -81,6 +85,8 @@ pub fn is_sensitive_read(method: &Method, path: &str) -> bool {
         || path.starts_with("/api/v1/auth/oidc/audit/")
         || path == "/api/v1/stack"
         || (path.starts_with("/api/v1/programs/") && path.ends_with("/logs"))
+        || path == "/api/v1/audit"
+        || path.starts_with("/api/v1/audit/")
 }
 
 #[cfg(test)]

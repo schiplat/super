@@ -4,6 +4,7 @@ use uuid::Uuid;
 // use serde_json::Value;
 use utoipa::ToSchema;
 
+pub mod audit_chain;
 pub mod auth;
 pub mod auth_secret;
 pub mod auth_sso;
@@ -970,6 +971,19 @@ pub enum SystemEvent {
         /// Total memory usage (`memory.current`) in bytes.
         usage_bytes: u64,
     },
+    /// Security/audit alert raised by core (failed-auth threshold, denied
+    /// spike, credential/SSO configuration changes). Delivered to event hooks
+    /// and the notify plugin like any other system event.
+    AuditAlert {
+        /// Stable rule id (`failed_login_threshold`, `denied_spike`,
+        /// `token_created`, `token_role_changed`, `token_revoked`,
+        /// `token_renewed`, `auth_secret_disabled`, `sso_config_changed`).
+        rule: String,
+        /// `info` or `warning`.
+        severity: String,
+        summary: String,
+        detail: String,
+    },
 }
 
 impl SystemEvent {
@@ -984,6 +998,7 @@ impl SystemEvent {
             SystemEvent::SystemShutdown => "system_shutdown",
             SystemEvent::MemoryPressure { .. } => "memory_pressure",
             SystemEvent::MemoryOomKill { .. } => "memory_oom_kill",
+            SystemEvent::AuditAlert { .. } => "audit_alert",
         }
     }
 
@@ -996,7 +1011,9 @@ impl SystemEvent {
             | SystemEvent::HealthRestart { program_name, .. }
             | SystemEvent::MemoryPressure { program_name, .. }
             | SystemEvent::MemoryOomKill { program_name, .. } => Some(program_name),
-            SystemEvent::SystemStartup { .. } | SystemEvent::SystemShutdown => None,
+            SystemEvent::SystemStartup { .. }
+            | SystemEvent::SystemShutdown
+            | SystemEvent::AuditAlert { .. } => None,
         }
     }
 
@@ -1010,7 +1027,9 @@ impl SystemEvent {
             | SystemEvent::HealthRestart { program_id, .. }
             | SystemEvent::MemoryPressure { program_id, .. }
             | SystemEvent::MemoryOomKill { program_id, .. } => Some(*program_id),
-            SystemEvent::SystemStartup { .. } | SystemEvent::SystemShutdown => None,
+            SystemEvent::SystemStartup { .. }
+            | SystemEvent::SystemShutdown
+            | SystemEvent::AuditAlert { .. } => None,
         }
     }
 }

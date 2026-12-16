@@ -147,6 +147,13 @@ impl ManagerHandle {
         Ok(rx.await?)
     }
 
+    /// Fire a system event through the manager's event pipeline (event hooks
+    /// and the notify extension).
+    pub async fn emit_event(&self, event: common::SystemEvent) -> anyhow::Result<()> {
+        self.tx.send(Command::EmitEvent { event }).await?;
+        Ok(())
+    }
+
     pub async fn create_program(&self, req: CreateProgramRequest) -> anyhow::Result<Vec<Uuid>> {
         let (tx, rx) = oneshot::channel();
         self.tx

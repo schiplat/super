@@ -305,6 +305,18 @@ fn default_audit_max_file_mb() -> u64 {
     50
 }
 
+fn default_alert_failed_logins() -> u32 {
+    10
+}
+
+fn default_alert_denied() -> u32 {
+    20
+}
+
+fn default_alert_window_secs() -> u64 {
+    300
+}
+
 /// `[audit]` — operation audit stream (`logs/audit.jsonl`).
 ///
 /// Every record is chained (`seq` / `prev_hash` / `hash`) so edits or
@@ -329,6 +341,19 @@ pub struct AuditSection {
     /// Optional file holding the HMAC key (takes precedence over `hmac_key`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hmac_key_file: Option<PathBuf>,
+    /// Failed-auth alert threshold per IP within the window (`0` disables).
+    #[serde(default = "default_alert_failed_logins")]
+    pub alert_failed_logins: u32,
+    /// Window for the failed-auth threshold, in seconds.
+    #[serde(default = "default_alert_window_secs")]
+    pub alert_failed_logins_window_secs: u64,
+    /// Denied-request (403/429) alert threshold per IP within the window
+    /// (`0` disables).
+    #[serde(default = "default_alert_denied")]
+    pub alert_denied: u32,
+    /// Window for the denied-request threshold, in seconds.
+    #[serde(default = "default_alert_window_secs")]
+    pub alert_denied_window_secs: u64,
 }
 
 impl Default for AuditSection {
@@ -339,6 +364,10 @@ impl Default for AuditSection {
             dir: None,
             hmac_key: None,
             hmac_key_file: None,
+            alert_failed_logins: default_alert_failed_logins(),
+            alert_failed_logins_window_secs: default_alert_window_secs(),
+            alert_denied: default_alert_denied(),
+            alert_denied_window_secs: default_alert_window_secs(),
         }
     }
 }

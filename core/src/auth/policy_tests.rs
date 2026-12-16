@@ -137,6 +137,9 @@ fn sensitive_reads_cover_credentials_audit_config_and_logs() {
         "/api/v1/auth/oidc/audit/denied",
         "/api/v1/stack",
         "/api/v1/programs/abc/logs",
+        "/api/v1/audit",
+        "/api/v1/audit/export",
+        "/api/v1/audit/verify",
     ] {
         assert!(
             is_sensitive_read(&method("GET"), path),

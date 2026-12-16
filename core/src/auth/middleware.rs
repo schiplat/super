@@ -434,6 +434,13 @@ fn audit_security(
     request_id: &str,
     detail: Option<&str>,
 ) {
+    match event {
+        "auth.failed" | "auth.throttled" => super::alerts::record_failed_auth(ip),
+        "auth.denied" => {
+            super::alerts::record_denied(ip, user.map(|u| u.name.as_str()), path)
+        }
+        _ => {}
+    }
     super::audit::log_security(super::audit::SecurityAudit {
         event,
         outcome,

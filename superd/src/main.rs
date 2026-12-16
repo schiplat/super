@@ -293,7 +293,22 @@ async fn async_main() -> anyhow::Result<()> {
         &core.paths.root,
         &core.config.audit,
     )?;
-    auth::audit::install(auth::audit::AuditLog::new(audit_config));
+    auth::audit::install_with_config(
+        auth::audit::AuditLog::new(audit_config.clone()),
+        audit_config,
+    );
+    // Security alerts: threshold rules + sensitive auth events become
+    // SystemEvent::AuditAlert and flow into event hooks / the notify plugin.
+    auth::alerts::configure(&core.config.audit);
+    let manager_for_alerts = core.manager_handle.clone();
+    auth::alerts::install_sink(std::sync::Arc::new(move |event| {
+        if let Ok(rt) = tokio::runtime::Handle::try_current() {
+            let handle = manager_for_alerts.clone();
+            rt.spawn(async move {
+                let _ = handle.emit_event(event).await;
+            });
+        }
+    }));
 
     let config_path = root.join("conf").join("super.toml");
     // Failed-auth throttling for the single core gate.

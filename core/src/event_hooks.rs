@@ -228,7 +228,9 @@ pub fn build_payload(event: &SystemEvent) -> anyhow::Result<String> {
             "name": program_name,
             "pid": pid,
         })),
-        SystemEvent::SystemStartup { .. } | SystemEvent::SystemShutdown => None,
+        SystemEvent::SystemStartup { .. }
+        | SystemEvent::SystemShutdown
+        | SystemEvent::AuditAlert { .. } => None,
     };
 
     let payload: Value = match event {
@@ -282,6 +284,17 @@ pub fn build_payload(event: &SystemEvent) -> anyhow::Result<String> {
             "usage_bytes": usage_bytes,
             "limit_bytes": limit_bytes,
             "anon_bytes": anon_bytes,
+        }),
+        SystemEvent::AuditAlert {
+            rule,
+            severity,
+            summary,
+            detail,
+        } => json!({
+            "rule": rule,
+            "severity": severity,
+            "summary": summary,
+            "detail": detail,
         }),
     };
 
@@ -397,6 +410,17 @@ fn build_env(event: &SystemEvent) -> HashMap<String, String> {
             }
         }
         SystemEvent::SystemStartup { .. } | SystemEvent::SystemShutdown => {}
+        SystemEvent::AuditAlert {
+            rule,
+            severity,
+            summary,
+            detail,
+        } => {
+            env.insert("SUPER_RULE".to_string(), rule.clone());
+            env.insert("SUPER_SEVERITY".to_string(), severity.clone());
+            env.insert("SUPER_SUMMARY".to_string(), summary.clone());
+            env.insert("SUPER_DETAIL".to_string(), detail.clone());
+        }
     }
 
     env

@@ -108,6 +108,9 @@ pub fn auth_routes(state: AuthState) -> Router {
         )
         .route("/api/v1/auth/tokens/{id}/renew", post(renew_token))
         .route("/api/v1/auth/secret/disable", post(disable_auth_secret))
+        .route("/api/v1/audit", get(super::audit_api::list_audit))
+        .route("/api/v1/audit/export", get(super::audit_api::export_audit))
+        .route("/api/v1/audit/verify", get(super::audit_api::verify_audit))
         .merge(super::sso::routes::sso_routes())
         .with_state(state)
 }

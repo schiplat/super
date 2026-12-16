@@ -190,4 +190,10 @@ pub enum Command {
     GetSystemStats {
         reply: oneshot::Sender<common::SystemStats>,
     },
+
+    /// Emit a system event (audit alerts) through the normal event pipeline
+    /// (event hooks + notify extension).
+    EmitEvent {
+        event: common::SystemEvent,
+    },
 }

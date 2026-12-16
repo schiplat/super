@@ -35,19 +35,11 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use common::config::AuditSection;
 use common::{ProgramConfig, SystemEvent, UserContext};
-use hmac::{Hmac, KeyInit, Mac};
 use serde_json::{Map, Value, json};
-use sha2::{Digest, Sha256};
 
-/// Version of the JSONL record shape.
-pub const SCHEMA_VERSION: u32 = 1;
-
-/// `prev_hash` of the first record in a chain segment.
-pub fn genesis_hash() -> String {
-    "0".repeat(64)
-}
-
-type HmacSha256 = Hmac<Sha256>;
+pub use common::audit_chain::{
+    SCHEMA_VERSION, canonical_json, compute_hash, compute_hmac, genesis_hash, seal_record,
+};
 
 /// Resolved audit writer settings (`[audit]` + instance paths).
 #[derive(Debug, Clone)]
@@ -210,8 +202,22 @@ impl AuditLog {
 /// library callers without a daemon see a silent no-op.
 static GLOBAL: OnceLock<AuditLog> = OnceLock::new();
 
+/// Resolved audit settings (directory, HMAC key) for the query/verify API.
+static CONFIG: OnceLock<AuditConfig> = OnceLock::new();
+
 pub fn install(log: AuditLog) {
     let _ = GLOBAL.set(log);
+}
+
+/// Install the writer and remember its resolved settings for the audit API.
+pub fn install_with_config(log: AuditLog, config: AuditConfig) {
+    let _ = CONFIG.set(config);
+    let _ = GLOBAL.set(log);
+}
+
+/// The installed audit settings, if the daemon started the audit writer.
+pub fn installed_config() -> Option<&'static AuditConfig> {
+    CONFIG.get()
 }
 
 /// Flush the process-wide log, if installed.
@@ -520,88 +526,6 @@ fn load_chain_state(path: &Path) -> (u64, String) {
     (1, genesis)
 }
 
-// ------------------------------------------------------------- record shape
-
-/// Deterministic JSON serialization (object keys sorted) used for hashing.
-pub fn canonical_json(value: &Value) -> String {
-    let mut out = String::new();
-    write_canonical(value, &mut out);
-    out
-}
-
-fn write_canonical(value: &Value, out: &mut String) {
-    match value {
-        Value::Object(map) => {
-            let mut keys: Vec<&String> = map.keys().collect();
-            keys.sort();
-            out.push('{');
-            for (i, key) in keys.into_iter().enumerate() {
-                if i > 0 {
-                    out.push(',');
-                }
-                out.push_str(&serde_json::to_string(key).unwrap_or_default());
-                out.push(':');
-                write_canonical(&map[key], out);
-            }
-            out.push('}');
-        }
-        Value::Array(items) => {
-            out.push('[');
-            for (i, item) in items.iter().enumerate() {
-                if i > 0 {
-                    out.push(',');
-                }
-                write_canonical(item, out);
-            }
-            out.push(']');
-        }
-        other => out.push_str(&other.to_string()),
-    }
-}
-
-/// `SHA-256(prev_hash + "\n" + canonical_json(record without hash/hmac))`.
-pub fn compute_hash(prev_hash: &str, record: &Value) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(prev_hash.as_bytes());
-    hasher.update(b"\n");
-    hasher.update(canonical_json(record).as_bytes());
-    hex::encode(hasher.finalize())
-}
-
-/// `HMAC-SHA256(key, hash)` as lowercase hex.
-pub fn compute_hmac(key: &[u8], hash: &str) -> String {
-    let mut mac =
-        HmacSha256::new_from_slice(key).expect("HMAC-SHA256 accepts keys of any length");
-    mac.update(hash.as_bytes());
-    hex::encode(mac.finalize().into_bytes())
-}
-
-/// Add `seq`, `prev_hash`, `hash` (and `hmac` when keyed) to a record.
-/// Returns the serialized line and its `hash` (the next record's `prev_hash`).
-pub fn seal_record(
-    seq: u64,
-    prev_hash: &str,
-    hmac_key: Option<&[u8]>,
-    record: Value,
-) -> (String, String) {
-    let mut obj = match record {
-        Value::Object(map) => map,
-        _ => Map::new(),
-    };
-    obj.remove("hash");
-    obj.remove("hmac");
-    obj.insert("seq".into(), json!(seq));
-    obj.insert("prev_hash".into(), json!(prev_hash));
-    let body = Value::Object(obj.clone());
-    let hash = compute_hash(prev_hash, &body);
-    obj.insert("hash".into(), json!(hash));
-    if let Some(key) = hmac_key {
-        let tag = compute_hmac(key, &hash);
-        obj.insert("hmac".into(), json!(tag));
-    }
-    (Value::Object(obj).to_string(), hash)
-}
-
 /// RFC3339 timestamp with the local UTC offset (e.g. `2026-12-17T10:22:33.123+08:00`).
 pub fn now_rfc3339() -> String {
     chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, false)
@@ -792,6 +716,7 @@ pub fn log_auth_event(
         auth_event_record(kind, sub, email, ip, ua, detail),
         None,
     );
+    super::alerts::on_auth_event(kind, detail);
 }
 
 /// System lifecycle event → structured record (`system.*`) plus its legacy
@@ -880,10 +805,28 @@ pub fn system_record(event: &SystemEvent) -> (Value, String) {
             "warning",
             format!("Health restart: '{program_name}' (restart #{retry_count}) — {msg}"),
         ),
+        SystemEvent::AuditAlert {
+            rule,
+            severity,
+            summary,
+            detail: body,
+        } => {
+            let outcome = if severity == "error" { "error" } else { "warning" };
+            (
+                "audit.alert",
+                None,
+                outcome,
+                format!("{rule}: {summary} — {body}"),
+            )
+        }
     };
     let mut obj = base_record(name, outcome);
     if let Some(program) = program {
         obj.insert("program".into(), json!(program));
+    }
+    if let SystemEvent::AuditAlert { rule, severity, .. } = event {
+        obj.insert("rule".into(), json!(rule));
+        obj.insert("severity".into(), json!(severity));
     }
     obj.insert("detail".into(), json!(detail));
     (Value::Object(obj), system_event_line(event))
@@ -893,7 +836,9 @@ pub fn log_system_event(event: &SystemEvent) {
     let (record, legacy) = system_record(event);
     if matches!(
         event,
-        SystemEvent::SystemStartup { .. } | SystemEvent::SystemShutdown
+        SystemEvent::SystemStartup { .. }
+            | SystemEvent::SystemShutdown
+            | SystemEvent::AuditAlert { .. }
     ) {
         emit_critical(record, Some(legacy));
     } else {
@@ -956,6 +901,14 @@ pub fn system_event_line(event: &SystemEvent) -> String {
             ..
         } => {
             format!("[SYSTEM] 🔄 Health restart: '{program_name}' (restart #{retry_count}) — {msg}")
+        }
+        SystemEvent::AuditAlert {
+            rule,
+            severity,
+            summary,
+            detail,
+        } => {
+            format!("[SYSTEM] 🚨 AUDIT ALERT [{severity}] {rule}: {summary} — {detail}")
         }
     }
 }

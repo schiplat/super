@@ -54,6 +54,12 @@ pub enum Commands {
         action: TokenCommands,
     },
 
+    /// Audit stream tools (integrity verification, export)
+    Audit {
+        #[command(subcommand)]
+        action: AuditCommands,
+    },
+
     /// Real-time monitoring interface (like htop)
     Top,
 
@@ -607,6 +613,52 @@ pub enum SsoCommands {
     Test,
     /// Disable SSO and revoke every SSO session
     Disable,
+}
+
+#[derive(Subcommand)]
+pub enum AuditCommands {
+    /// Verify the local audit stream hash chain (offline, no daemon needed)
+    Verify {
+        /// Audit directory (defaults to [audit].dir, else [storage].log_dir)
+        #[arg(long)]
+        dir: Option<PathBuf>,
+        /// HMAC key (overrides [audit] configuration)
+        #[arg(long = "hmac-key")]
+        hmac_key: Option<String>,
+        /// File containing the HMAC key (overrides [audit] configuration)
+        #[arg(long = "hmac-key-file")]
+        hmac_key_file: Option<PathBuf>,
+        /// Print the report as JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Export audit records from the server (Admin only)
+    Export {
+        /// Start time: unix seconds, YYYY-MM-DD, or RFC3339
+        #[arg(long)]
+        from: Option<String>,
+        /// End time: unix seconds, YYYY-MM-DD, or RFC3339
+        #[arg(long)]
+        to: Option<String>,
+        /// Exact event name or prefix ending with `*` (e.g. `auth.*`)
+        #[arg(long)]
+        event: Option<String>,
+        /// Exact outcome (success, failure, denied, warning, error, info)
+        #[arg(long)]
+        outcome: Option<String>,
+        /// Actor name substring (or exact actor id)
+        #[arg(long)]
+        actor: Option<String>,
+        /// Case-insensitive substring over the whole record
+        #[arg(long)]
+        q: Option<String>,
+        /// Maximum records to export (server cap: 200000)
+        #[arg(long)]
+        limit: Option<usize>,
+        /// Write to a file instead of stdout
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+    },
 }
 
 #[cfg(test)]

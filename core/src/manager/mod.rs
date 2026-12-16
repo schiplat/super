@@ -471,6 +471,9 @@ impl Manager {
                 self.handle_shutdown().await;
                 let _ = reply.send(());
             }
+            Command::EmitEvent { event } => {
+                self.emit_event(event);
+            }
             Command::Reload { reply } => {
                 let res = self.handle_reload().await;
                 let _ = reply.send(res);
