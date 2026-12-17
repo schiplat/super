@@ -37,6 +37,15 @@ const router = useRouter();
 const appVersion = getSuperConfig().version || 'dev';
 
 const showReloadModal = ref(false);
+// Scroll container for the routed page; reset on navigation so SPA transitions
+// (no full reload) still land at the top of the new page.
+const mainEl = ref<HTMLElement | null>(null);
+watch(
+  () => route.path,
+  () => {
+    mainEl.value?.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+  },
+);
 
 const isDark = useDark({
   selector: 'html',
@@ -238,7 +247,7 @@ onMounted(() => {
                 : 'text-muted-foreground hover:bg-sidebar-accent hover:text-foreground',
               effectiveCollapsed ? 'justify-center px-0' : '',
             ]"
-            @click="navigate(); closeNav()"
+            @click="navigate($event); closeNav()"
           >
             <component :is="item.icon" class="h-4 w-4 shrink-0" />
             <span v-if="!effectiveCollapsed" class="truncate">{{ item.label }}</span>
@@ -272,7 +281,7 @@ onMounted(() => {
                     : 'text-muted-foreground hover:bg-sidebar-accent hover:text-foreground',
                   effectiveCollapsed ? 'justify-center px-0' : '',
                 ]"
-                @click="navigate(); closeNav()"
+                @click="navigate($event); closeNav()"
               >
                 <component :is="item.icon" class="h-4 w-4 shrink-0" />
                 <span v-if="!effectiveCollapsed" class="truncate">{{ item.label }}</span>
@@ -372,7 +381,7 @@ onMounted(() => {
            action bar) must sit flush with the scroll edge — overflow clips at
            the padding box, so bottom padding would let scrolled content show
            through a gap under pinned bars. -->
-      <main class="flex-1 overflow-y-auto px-4 pt-6 lg:px-6 scroll-smooth">
+      <main ref="mainEl" class="flex-1 overflow-y-auto px-4 pt-6 lg:px-6 scroll-smooth">
         <div class="mx-auto flex min-h-full w-full max-w-[1600px] flex-col">
           <div class="flex-1">
             <RouterView />
