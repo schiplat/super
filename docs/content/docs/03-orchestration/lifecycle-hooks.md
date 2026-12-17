@@ -22,6 +22,7 @@ For reacting to **system-wide events** (crashes, recovery, daemon startup), see 
 * Commands run via `sh -c`, so pipes, redirects, and `$()` work.
 * Empty or whitespace-only commands are skipped.
 * Hook stdout/stderr inherit `superd`'s logging stream.
+* Each hook is capped at **30 seconds**; on timeout the whole process group (`sh` and any children) is killed and the hook counts as failed. A timed-out `pre_start` aborts the start (`process_fatal`); a timed-out `pre_stop` proceeds with the stop signal.
 * `pre_start` failure emits a `process_fatal` system event with message `"Pre-start hook failed"`.
 
 ## Configuration

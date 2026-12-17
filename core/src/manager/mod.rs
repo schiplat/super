@@ -27,7 +27,7 @@ use glob::glob;
 use nix::sys::signal::Signal;
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::pin::Pin;
 use std::str::FromStr;
 use std::sync::Arc;
@@ -38,6 +38,47 @@ use uuid::Uuid;
 /// Upper bound for `catchup=all` backfills, so a long daemon outage cannot
 /// flood the machine with catch-up runs.
 const CRON_CATCHUP_CAP: u32 = 10;
+
+/// Try to admit `runs` cron firings into a queue bounded by `max_queued`.
+/// Returns false (leaving the queue unchanged) when the batch would exceed the
+/// cap — a catch-up batch can carry several runs at once, so checking only the
+/// pre-existing queue length would let the queue overshoot.
+fn admit_cron_runs(queued: &mut u32, max_queued: u32, runs: u32) -> bool {
+    if (*queued).saturating_add(runs) > max_queued {
+        false
+    } else {
+        *queued = queued.saturating_add(runs);
+        true
+    }
+}
+
+/// Validate an include glob pattern against SUPER_ROOT and return the full
+/// pattern to expand. Patterns containing `..` are rejected (relative ones
+/// would escape via `root.join`, absolute ones would still pass a lexical
+/// prefix check); absolute patterns must live under the root.
+fn resolve_include_pattern(root: &Path, canonical_root: &Path, pattern: &str) -> Option<String> {
+    let pattern_path = Path::new(pattern);
+    if pattern_path
+        .components()
+        .any(|c| matches!(c, Component::ParentDir))
+    {
+        return None;
+    }
+    if pattern_path.is_relative() {
+        Some(canonical_root.join(pattern).to_string_lossy().to_string())
+    } else if pattern_path.starts_with(root) || pattern_path.starts_with(canonical_root) {
+        Some(pattern.to_string())
+    } else {
+        None
+    }
+}
+
+/// Resolve an include match (following symlinks) and keep it only if the real
+/// path stays inside `canonical_root`.
+fn confined_include_entry(canonical_root: &Path, entry: &Path) -> Option<PathBuf> {
+    let canonical = std::fs::canonicalize(entry).ok()?;
+    canonical.starts_with(canonical_root).then_some(canonical)
+}
 
 /// Reconstruct the last cron run instant from a persisted epoch timestamp.
 fn cron_last_run_dt(config: &ProgramConfig) -> Option<chrono::DateTime<chrono::Utc>> {
@@ -697,21 +738,27 @@ impl Manager {
             } => {
                 self.handle_exited(id, pid, code, signal).await;
             }
-            Command::CheckTimeoutKill { id, target_pid } => {
-                // 1. Check whether forced cleanup is needed
-                let mut force_cleanup = false;
-
-                // 2. Only if registry still considers process running
-                let pid_match = self.registry.is_running(&id)
-                    && self
+            Command::CheckTimeoutKill { id, target_pids } => {
+                // Escalate to SIGKILL for every signalled instance still
+                // registered; ESRCH instances are force-cleaned afterwards to
+                // avoid borrow conflicts.
+                let mut force_cleanup: Vec<u32> = Vec::new();
+                for target_pid in target_pids {
+                    let pid_match = self
                         .registry
                         .get_running_all(&id)
                         .iter()
                         .any(|s| s.pid == target_pid);
-                if pid_match {
-                    tracing::warn!("Stop timeout reached for {}. Sending SIGKILL.", id);
+                    if !pid_match {
+                        continue;
+                    }
+                    tracing::warn!(
+                        "Stop timeout reached for {}. Sending SIGKILL to PID {}.",
+                        id,
+                        target_pid
+                    );
 
-                    // Send SIGKILL
+                    // Send SIGKILL to the instance's process group
                     let kill_result = nix::sys::signal::kill(
                         nix::unistd::Pid::from_raw(-(target_pid as i32)),
                         Signal::SIGKILL,
@@ -722,24 +769,23 @@ impl Manager {
                             // SIGKILL sent; wait for child.wait() -> ProcessExited
                         }
                         Err(nix::errno::Errno::ESRCH) => {
-                            // Process already gone
-                            // Force cleanup or state stays Stopping forever
+                            // Process already gone; force cleanup so state
+                            // cannot stay Stopping forever.
                             tracing::warn!(
                                 "Process {} (PID {}) gone during timeout kill. Forcing cleanup.",
                                 id,
                                 target_pid
                             );
-                            force_cleanup = true;
+                            force_cleanup.push(target_pid);
                         }
                         Err(e) => {
-                            tracing::error!("Failed to SIGKILL {}: {}", id, e);
+                            tracing::error!("Failed to SIGKILL {} (PID {}): {}", id, target_pid, e);
                         }
                     }
                 }
 
-                // 3. Force cleanup (avoids borrow conflict above)
-                if force_cleanup {
-                    self.handle_exited(id, target_pid, None, None).await;
+                for pid in force_cleanup {
+                    self.handle_exited(id, pid, None, None).await;
                 }
             }
             Command::ScheduledRestart { id, retry_count } => {
@@ -758,14 +804,19 @@ impl Manager {
             }
             Command::InternalHealthUpdate {
                 id,
+                pid,
                 is_healthy,
                 failure_detail,
             } => {
-                self.handle_health_update(id, is_healthy, failure_detail)
+                self.handle_health_update(id, pid, is_healthy, failure_detail)
                     .await;
             }
-            Command::HealthRestart { id, failure_detail } => {
-                self.handle_health_restart(id, failure_detail).await;
+            Command::HealthRestart {
+                id,
+                pid,
+                failure_detail,
+            } => {
+                self.handle_health_restart(id, pid, failure_detail).await;
             }
             Command::ApplyStack { request, reply } => {
                 let res = self.handle_apply_stack(request, true).await;
@@ -855,22 +906,21 @@ impl Manager {
                             }
                             common::CronOverlap::Queue => {
                                 let queued = self.pending_cron.entry(t.id).or_insert(0);
-                                let dropped = if *queued >= max_queued {
+                                let dropped = !admit_cron_runs(queued, max_queued, runs);
+                                if dropped {
                                     tracing::warn!(
-                                        "Cron job {} queue full ({} pending); dropping firing.",
+                                        "Cron job {} queue full ({} pending, batch {}); dropping firing.",
                                         name,
-                                        *queued
+                                        *queued,
+                                        runs
                                     );
-                                    true
                                 } else {
-                                    *queued = queued.saturating_add(runs);
                                     tracing::info!(
                                         "Cron job {} is at max_concurrent={max_concurrent}; queued {} run(s).",
                                         name,
                                         runs
                                     );
-                                    false
-                                };
+                                }
                                 if dropped {
                                     self.record_event(
                                         t.id,
@@ -892,17 +942,15 @@ impl Manager {
                                 );
                                 let _ = self.apply_signal_oldest(t.id, Signal::SIGTERM);
                                 let queued = self.pending_cron.entry(t.id).or_insert(0);
-                                let dropped = if *queued >= max_queued {
+                                let dropped = !admit_cron_runs(queued, max_queued, runs);
+                                if dropped {
                                     tracing::warn!(
-                                        "Cron job {} queue full ({} pending); dropping firing.",
+                                        "Cron job {} queue full ({} pending, batch {}); dropping firing.",
                                         name,
-                                        *queued
+                                        *queued,
+                                        runs
                                     );
-                                    true
-                                } else {
-                                    *queued = queued.saturating_add(runs);
-                                    false
-                                };
+                                }
                                 if dropped {
                                     self.record_event(
                                         t.id,
@@ -922,17 +970,15 @@ impl Manager {
 
                     // Admitted: enqueue for the drain pass below.
                     let queued = self.pending_cron.entry(t.id).or_insert(0);
-                    let dropped = if *queued >= max_queued {
+                    let dropped = !admit_cron_runs(queued, max_queued, runs);
+                    if dropped {
                         tracing::warn!(
-                            "Cron job {} queue full ({} pending); dropping firing.",
+                            "Cron job {} queue full ({} pending, batch {}); dropping firing.",
                             name,
-                            *queued
+                            *queued,
+                            runs
                         );
-                        true
-                    } else {
-                        *queued = queued.saturating_add(runs);
-                        false
-                    };
+                    }
                     if dropped {
                         self.record_event(
                             t.id,
@@ -1216,6 +1262,14 @@ impl Manager {
         let mut trigger_ota = false;
         let mut artifact_cfg = None;
         let mut _task_name = String::new();
+        // Rename target (if any) must be captured before `req.name` is moved
+        // into the config update below; used to rewrite inbound depends_on.
+        let rename = match (&req.name, old_config.name.as_str()) {
+            (Some(new_name), old_name) if new_name != old_name => {
+                Some((old_name.to_string(), new_name.clone()))
+            }
+            _ => None,
+        };
 
         {
             let config = self
@@ -1377,6 +1431,36 @@ impl Manager {
 
             config.updated_at = chrono::Utc::now().timestamp() as u64;
             _task_name = config.name.clone();
+        }
+
+        // Rewrite inbound depends_on references so dependents of a renamed
+        // program keep resolving instead of becoming dangling WAITING.
+        if let Some((old_name, new_name)) = rename {
+            let mut rewired = 0usize;
+            for (other_id, cfg) in self.registry.programs.iter_mut() {
+                if *other_id == id {
+                    continue;
+                }
+                for dep in cfg.depends_on.iter_mut() {
+                    if dep == &old_name {
+                        *dep = new_name.clone();
+                        rewired += 1;
+                    }
+                }
+            }
+            if rewired > 0 {
+                tracing::info!(
+                    "Rewired {} depends_on reference(s) from '{}' to '{}'",
+                    rewired,
+                    old_name,
+                    new_name
+                );
+                self.registry.mark_dirty();
+                let tx = self.tx_self.clone();
+                tokio::spawn(async move {
+                    let _ = tx.send(Command::CheckWaitingQueue).await;
+                });
+            }
         }
 
         let new_config = self
@@ -1605,11 +1689,14 @@ impl Manager {
                             );
                             self.schedule_ota_verify_timeout(id);
                             let tx = self.tx_self.clone();
+                            let ota_pid =
+                                self.registry.get_running(&id).map(|s| s.pid).unwrap_or(0);
                             tokio::spawn(async move {
                                 tokio::time::sleep(Duration::from_secs(dwell)).await;
                                 let _ = tx
                                     .send(Command::InternalHealthUpdate {
                                         id,
+                                        pid: ota_pid,
                                         is_healthy: true,
                                         failure_detail: None,
                                     })
@@ -2232,11 +2319,12 @@ impl Manager {
     async fn handle_health_update(
         &mut self,
         id: Uuid,
+        pid: u32,
         is_healthy: bool,
         failure_detail: Option<String>,
     ) {
         // Snapshot config-derived values before mutating runtime state so the
-        // `get_running_mut` borrow does not span other registry reads.
+        // `get_running_all_mut` borrow does not span other registry reads.
         let program_name = self
             .registry
             .programs
@@ -2251,9 +2339,14 @@ impl Manager {
 
         let mut recovery: Option<(u32, u64)> = None;
         {
-            let state = match self.registry.get_running_mut(&id) {
-                Some(s) => s,
-                None => return,
+            let Some(states) = self.registry.get_running_all_mut(&id) else {
+                return;
+            };
+            // Attribute the probe to the instance that sent it. A stale probe
+            // from an exited instance is ignored instead of overwriting a
+            // sibling (or the primary).
+            let Some(state) = states.iter_mut().find(|s| s.pid == pid) else {
+                return;
             };
             // Ignore health updates while stopping
             // Prevents Stop -> Stopping -> (health race) -> Healthy
@@ -2338,9 +2431,17 @@ impl Manager {
         // Without a live health probe, require `startsecs` (min 1s) of uptime so the
         // synthetic ~100ms Healthy cannot commit before a crash-on-start is observed.
         if is_healthy {
-            // The program recovered; reset the health-restart counter so a
-            // later failure cycle starts fresh against `retry_limit`.
-            self.registry.health_restart_count.remove(&id);
+            // Reset the health-restart counter once every running instance is
+            // healthy again, so a later failure cycle starts fresh against
+            // `retry_limit` (a healthy sibling must not mask a failing one).
+            let all_healthy = self
+                .registry
+                .get_running_all(&id)
+                .iter()
+                .all(|s| s.is_healthy);
+            if all_healthy {
+                self.registry.health_restart_count.remove(&id);
+            }
 
             let pending = self
                 .registry
@@ -2381,6 +2482,7 @@ impl Manager {
                         let _ = tx
                             .send(Command::InternalHealthUpdate {
                                 id,
+                                pid,
                                 is_healthy: true,
                                 failure_detail: None,
                             })
@@ -2418,24 +2520,28 @@ impl Manager {
     /// once a program stays unhealthy across that many health restarts, it
     /// enters the Fatal state instead of restarting forever. The counter resets
     /// as soon as the program reports healthy again (`handle_health_update`).
-    async fn handle_health_restart(&mut self, id: Uuid, failure_detail: String) {
-        // Guards: program must exist, still be running, and not be in the
-        // middle of a stop/restart already.
+    async fn handle_health_restart(&mut self, id: Uuid, pid: u32, failure_detail: String) {
+        // Guards: program must exist, the failing instance must still be
+        // running, and must not already be stopping/restarting.
         if self.registry.running_count(&id) == 0 {
             return;
         }
         let Some(config) = self.registry.programs.get(&id).cloned() else {
             return;
         };
-        let states = self.registry.get_running_all(&id);
-        if states.is_empty() || states.iter().any(|s| s.stopping || s.restart_requested) {
+        let Some(start_time) = self
+            .registry
+            .get_running_all(&id)
+            .iter()
+            .find(|s| s.pid == pid)
+            .filter(|s| !s.stopping && !s.restart_requested)
+            .map(|s| s.start_time)
+        else {
             return;
-        }
-        let state = &states[0];
+        };
         let now = chrono::Utc::now().timestamp() as u64;
         let program_name = config.name.clone();
-        let pid = state.pid;
-        let uptime_secs = now.saturating_sub(state.start_time);
+        let uptime_secs = now.saturating_sub(start_time);
 
         let retry_count = self
             .registry
@@ -2499,8 +2605,9 @@ impl Manager {
         self.registry.health_restart_count.insert(id, retry_count);
 
         // Record the trigger event so operators see why the restart happened,
-        // then terminate the process(es); exit handling respawns immediately
-        // via the `restart_requested` path.
+        // then terminate the failing instance; exit handling respawns it
+        // immediately via the `restart_requested` path. Siblings (scheduled
+        // tasks with `max_concurrent > 1`) stay untouched.
         self.record_event(
             id,
             &program_name,
@@ -2520,32 +2627,21 @@ impl Manager {
             msg: failure_detail,
         });
 
-        let pids: Vec<u32> = self
-            .registry
-            .get_running_all(&id)
-            .iter()
-            .map(|s| s.pid)
-            .collect();
-        if let Some(states) = self.registry.get_running_all_mut(&id) {
-            for s in states.iter_mut() {
-                s.restart_requested = true;
-            }
+        if let Some(states) = self.registry.get_running_all_mut(&id)
+            && let Some(state) = states.iter_mut().find(|s| s.pid == pid)
+        {
+            state.restart_requested = true;
         }
         // Negative PID targets the process group (children share the PGID);
         // matching the stop paths, which already signal the group.
-        for state_pid in &pids {
-            let _ = nix::sys::signal::kill(
-                nix::unistd::Pid::from_raw(-(*state_pid as i32)),
-                Signal::SIGTERM,
-            );
-        }
+        let _ = nix::sys::signal::kill(nix::unistd::Pid::from_raw(-(pid as i32)), Signal::SIGTERM);
         // Arm a force-kill timer in case the process ignores SIGTERM.
         let tx = self.tx_self.clone();
-        let target_pid = pids.first().copied().unwrap_or(0);
+        let target_pids = vec![pid];
         let timeout_sec = self.controller.stop_timeout(&self.registry, id);
         tokio::spawn(async move {
             tokio::time::sleep(tokio::time::Duration::from_secs(timeout_sec)).await;
-            let _ = tx.send(Command::CheckTimeoutKill { id, target_pid }).await;
+            let _ = tx.send(Command::CheckTimeoutKill { id, target_pids }).await;
         });
     }
 
@@ -3395,11 +3491,11 @@ impl Manager {
             }
 
             let tx = self.tx_self.clone();
-            let target_pid = *pids.first().unwrap_or(&0);
+            let target_pids = pids.clone();
             let timeout_sec = self.controller.stop_timeout(&self.registry, id);
             tokio::spawn(async move {
                 tokio::time::sleep(tokio::time::Duration::from_secs(timeout_sec)).await;
-                let _ = tx.send(Command::CheckTimeoutKill { id, target_pid }).await;
+                let _ = tx.send(Command::CheckTimeoutKill { id, target_pids }).await;
             });
             return Ok(());
         }
@@ -3491,30 +3587,42 @@ impl Manager {
             return Ok(Vec::new());
         }
         let root = crate::resolve_root();
+        // Resolve SUPER_ROOT once so boundary checks compare real paths
+        // (symlinked roots such as /tmp -> /private/tmp on macOS included).
+        let canonical_root = tokio::fs::canonicalize(&root).await.map_err(|e| {
+            anyhow::anyhow!("Failed to canonicalize SUPER_ROOT {}: {e}", root.display())
+        })?;
         let mut affected = Vec::new();
 
         for pattern in patterns {
-            let pattern_path = std::path::Path::new(&pattern);
-            let full_pattern = if pattern_path.is_relative() {
-                root.join(pattern).to_string_lossy().to_string()
-            } else if pattern_path.starts_with(&root) {
-                pattern
-            } else {
+            let Some(full_pattern) = resolve_include_pattern(&root, &canonical_root, &pattern)
+            else {
                 tracing::warn!("Skipping include pattern outside SUPER_ROOT: {}", pattern);
                 continue;
             };
             if let Ok(paths) = glob(&full_pattern) {
                 for entry in paths.flatten() {
-                    if let Ok(content) = tokio::fs::read_to_string(&entry).await
-                        && let Ok(mut stack) = common::parse_stack_from_str(&content, &entry)
+                    // Resolve symlinks and re-check the real path so a symlink
+                    // inside SUPER_ROOT cannot point at an outside stack file.
+                    let Some(canonical_entry) = confined_include_entry(&canonical_root, &entry)
+                    else {
+                        tracing::warn!(
+                            "Skipping include entry outside SUPER_ROOT: {}",
+                            entry.display()
+                        );
+                        continue;
+                    };
+                    if let Ok(content) = tokio::fs::read_to_string(&canonical_entry).await
+                        && let Ok(mut stack) =
+                            common::parse_stack_from_str(&content, &canonical_entry)
                     {
                         // Stamp provenance with the include file (relative to
                         // SUPER_ROOT when possible) unless the service already
                         // carries an explicit source.
-                        let label = std::path::Path::new(&entry)
-                            .strip_prefix(&root)
+                        let label = canonical_entry
+                            .strip_prefix(&canonical_root)
                             .map(|p| p.to_string_lossy().into_owned())
-                            .unwrap_or_else(|_| entry.to_string_lossy().into_owned());
+                            .unwrap_or_else(|_| canonical_entry.to_string_lossy().into_owned());
                         for svc in &mut stack.services {
                             if svc.source.is_none() {
                                 svc.source = Some(format!("include:{label}"));
@@ -3523,7 +3631,11 @@ impl Manager {
                         match self.handle_apply_stack(stack, false).await {
                             Ok((_logs, ids)) => affected.extend(ids),
                             Err(e) => {
-                                tracing::error!("Failed to apply include stack {:?}: {}", entry, e)
+                                tracing::error!(
+                                    "Failed to apply include stack {:?}: {}",
+                                    canonical_entry,
+                                    e
+                                )
                             }
                         }
                     }
@@ -3961,3 +4073,7 @@ impl Manager {
 #[cfg(test)]
 #[path = "../tests/resource_limits_tests.rs"]
 mod resource_limits_tests;
+
+#[cfg(test)]
+#[path = "../tests/manager_guard_tests.rs"]
+mod manager_guard_tests;

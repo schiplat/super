@@ -117,7 +117,9 @@ pub enum Command {
     },
     CheckTimeoutKill {
         id: Uuid,
-        target_pid: u32,
+        /// Every PID that was signalled for this stop/restart; the watchdog
+        /// escalates to SIGKILL for each instance still registered.
+        target_pids: Vec<u32>,
     },
     ScheduledRestart {
         id: Uuid,
@@ -129,9 +131,12 @@ pub enum Command {
         reply: oneshot::Sender<HealthResponse>,
     },
 
-    // Internal health status update (id, is_healthy, optional failure detail)
+    // Internal health status update (id, pid, is_healthy, optional failure detail)
     InternalHealthUpdate {
         id: Uuid,
+        /// PID of the instance this probe belongs to (scheduled tasks with
+        /// `max_concurrent > 1` run several instances under one program id).
+        pid: u32,
         is_healthy: bool,
         failure_detail: Option<String>,
     },
@@ -140,6 +145,8 @@ pub enum Command {
     // auto-restart the program (or give up if the retry limit is reached).
     HealthRestart {
         id: Uuid,
+        /// PID of the unhealthy instance that triggered the restart.
+        pid: u32,
         failure_detail: String,
     },
 

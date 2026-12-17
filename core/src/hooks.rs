@@ -4,13 +4,25 @@ use std::time::Duration;
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
+/// Default timeout for lifecycle hooks (`pre_start` / `post_start` /
+/// `pre_stop` / `post_stop`). `ProgramHooks` has no per-hook timeout field, so
+/// cap execution here: an unbounded hook awaited on the manager actor would
+/// stall the whole daemon.
+pub const DEFAULT_LIFECYCLE_HOOK_TIMEOUT_SECS: u64 = 30;
+
 /// Run a hook script.
-/// Returns Ok(true) on exit 0, Ok(false) on script failure.
+/// Returns Ok(true) on exit 0, Ok(false) on script failure or timeout.
 pub async fn run_hook(
     hook_cmd: &str,
     context_envs: &HashMap<String, String>,
 ) -> anyhow::Result<bool> {
-    run_hook_with_stdin(hook_cmd, context_envs, None, 0).await
+    run_hook_with_stdin(
+        hook_cmd,
+        context_envs,
+        None,
+        DEFAULT_LIFECYCLE_HOOK_TIMEOUT_SECS,
+    )
+    .await
 }
 
 /// Run a hook script, optionally piping JSON to stdin.
@@ -27,14 +39,21 @@ pub async fn run_hook_with_stdin(
 
     tracing::info!("Executing Hook: '{}'", hook_cmd);
 
-    let mut child = Command::new("sh")
-        .arg("-c")
+    let mut cmd = Command::new("sh");
+    cmd.arg("-c")
         .arg(hook_cmd)
         .envs(context_envs)
         .stdin(Stdio::piped())
         .stdout(Stdio::inherit())
         .stderr(Stdio::inherit())
-        .spawn()?;
+        // Never leak a hook child if this future is dropped/cancelled.
+        .kill_on_drop(true);
+    // Put the hook in its own process group so timeout handling can kill the
+    // whole tree (sh + any commands it spawned) with a negative-PID signal.
+    #[cfg(unix)]
+    cmd.process_group(0);
+
+    let mut child = cmd.spawn()?;
 
     if let Some(json) = stdin_json {
         if let Some(mut stdin) = child.stdin.take() {
@@ -49,7 +68,8 @@ pub async fn run_hook_with_stdin(
         match tokio::time::timeout(Duration::from_secs(timeout_secs), child.wait()).await {
             Ok(res) => res?,
             Err(_) => {
-                tracing::warn!("Hook timed out after {}s", timeout_secs);
+                tracing::warn!("Hook timed out after {}s; terminating", timeout_secs);
+                terminate_hook_tree(&mut child).await;
                 return Ok(false);
             }
         }
@@ -64,4 +84,19 @@ pub async fn run_hook_with_stdin(
         tracing::warn!("Hook failed with exit code: {:?}", status.code());
         Ok(false)
     }
+}
+
+/// Kill a timed-out hook together with any children it spawned, then reap it.
+async fn terminate_hook_tree(child: &mut tokio::process::Child) {
+    #[cfg(unix)]
+    if let Some(pid) = child.id() {
+        // Negative PID targets the whole process group; hooks are spawned as
+        // group leaders via `process_group(0)`.
+        let _ = nix::sys::signal::kill(
+            nix::unistd::Pid::from_raw(-(pid as i32)),
+            nix::sys::signal::Signal::SIGKILL,
+        );
+    }
+    let _ = child.start_kill();
+    let _ = child.wait().await;
 }

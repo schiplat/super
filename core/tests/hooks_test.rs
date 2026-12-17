@@ -32,3 +32,28 @@ async fn test_hook_env_injection() {
     let res = hooks::run_hook(script, &envs).await.unwrap();
     assert!(res, "Hook should detect injected environment variable");
 }
+
+#[tokio::test]
+async fn hook_timeout_kills_child_process() {
+    let dir = tempfile::tempdir().unwrap();
+    let pid_file = dir.path().join("hook.pid");
+    let script = format!("echo $$ > {}; sleep 30", pid_file.display());
+
+    let started = std::time::Instant::now();
+    let ok = hooks::run_hook_with_stdin(&script, &HashMap::new(), None, 1)
+        .await
+        .expect("hook timeout should be Ok(false), not Err");
+    assert!(!ok, "timed-out hook must report failure");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(10),
+        "hook timeout must be enforced"
+    );
+
+    let pid: i32 = std::fs::read_to_string(&pid_file)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    let alive = nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid), None).is_ok();
+    assert!(!alive, "timed-out hook process {pid} must be terminated");
+}

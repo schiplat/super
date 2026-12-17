@@ -302,6 +302,37 @@ impl LifecycleController {
         registry.crashed.remove(&id);
         registry.startup_errors.remove(&id);
 
+        // Resolve custom log paths BEFORE spawning anything: a failure here
+        // must abort the start cleanly instead of leaving a running child with
+        // no registry entry / exit watcher (or an unmanaged process).
+        let base_log_config = logger::LogConfig {
+            log_dir: self.config.storage.log_dir.clone(),
+            max_size: self.config.child_logging.max_size_mb * 1024 * 1024,
+            backups: self.config.child_logging.max_backups,
+            driver: self.config.child_logging.driver.clone(),
+            program_name: config.name.clone(),
+            max_line_bytes: (self.config.child_logging.max_line_size_kb * 1024) as usize,
+            timestamp: self.config.child_logging.timestamp,
+            custom_path: None,
+        };
+
+        let mut stdout_log_config = base_log_config.clone();
+        stdout_log_config.custom_path = match config.stdout_logfile.as_deref() {
+            None => None,
+            Some(path) => Some(common::resolve_confined_log_path(
+                &self.config.storage.log_dir,
+                path,
+            )?),
+        };
+        let mut stderr_log_config = base_log_config;
+        stderr_log_config.custom_path = match config.stderr_logfile.as_deref() {
+            None => None,
+            Some(path) => Some(common::resolve_confined_log_path(
+                &self.config.storage.log_dir,
+                path,
+            )?),
+        };
+
         // 5. [Hook] Before Start (Extension)
         let extra_envs_from_ext = match self.extension.before_start(id, &config) {
             Ok(envs) => envs,
@@ -557,6 +588,7 @@ impl LifecycleController {
                         if tx
                             .send(Command::InternalHealthUpdate {
                                 id,
+                                pid,
                                 is_healthy: outcome.healthy,
                                 failure_detail: outcome.detail.clone(),
                             })
@@ -577,6 +609,7 @@ impl LifecycleController {
                             if tx
                                 .send(Command::HealthRestart {
                                     id,
+                                    pid,
                                     failure_detail: detail,
                                 })
                                 .await
@@ -599,6 +632,7 @@ impl LifecycleController {
                     let _ = tx
                         .send(Command::InternalHealthUpdate {
                             id,
+                            pid,
                             is_healthy: true,
                             failure_detail: None,
                         })
@@ -619,6 +653,7 @@ impl LifecycleController {
                 let _ = tx
                     .send(Command::InternalHealthUpdate {
                         id,
+                        pid,
                         is_healthy: true,
                         failure_detail: None,
                     })
@@ -645,34 +680,6 @@ impl LifecycleController {
         );
 
         // 14. Start log capture
-        let base_log_config = logger::LogConfig {
-            log_dir: self.config.storage.log_dir.clone(),
-            max_size: self.config.child_logging.max_size_mb * 1024 * 1024,
-            backups: self.config.child_logging.max_backups,
-            driver: self.config.child_logging.driver.clone(),
-            program_name: config.name.clone(),
-            max_line_bytes: (self.config.child_logging.max_line_size_kb * 1024) as usize,
-            timestamp: self.config.child_logging.timestamp,
-            custom_path: None,
-        };
-
-        let mut stdout_log_config = base_log_config.clone();
-        stdout_log_config.custom_path = match config.stdout_logfile.as_deref() {
-            None => None,
-            Some(path) => Some(common::resolve_confined_log_path(
-                &self.config.storage.log_dir,
-                path,
-            )?),
-        };
-        let mut stderr_log_config = base_log_config;
-        stderr_log_config.custom_path = match config.stderr_logfile.as_deref() {
-            None => None,
-            Some(path) => Some(common::resolve_confined_log_path(
-                &self.config.storage.log_dir,
-                path,
-            )?),
-        };
-
         if let Some(stdout) = child.stdout.take() {
             logger::capture_stdout(id, stdout, stdout_log_config, self.log_tx.clone());
         }
@@ -849,7 +856,12 @@ impl LifecycleController {
         let timeout_sec = self.stop_timeout(registry, id);
         tokio::spawn(async move {
             tokio::time::sleep(tokio::time::Duration::from_secs(timeout_sec)).await;
-            let _ = tx.send(Command::CheckTimeoutKill { id, target_pid }).await;
+            let _ = tx
+                .send(Command::CheckTimeoutKill {
+                    id,
+                    target_pids: vec![target_pid],
+                })
+                .await;
         });
         Ok(())
     }
@@ -956,22 +968,19 @@ impl LifecycleController {
                 });
             }
 
-            // Start timeout watchdog
+            // Start timeout watchdog (covers every signalled instance, not
+            // just the primary one).
             let tx = self.tx_self.clone();
             let timeout_sec = if force {
                 1
             } else {
                 self.stop_timeout(registry, id)
             };
+            let target_pids = running_states.clone();
 
             tokio::spawn(async move {
                 tokio::time::sleep(tokio::time::Duration::from_secs(timeout_sec)).await;
-                let _ = tx
-                    .send(Command::CheckTimeoutKill {
-                        id,
-                        target_pid: primary_pid,
-                    })
-                    .await;
+                let _ = tx.send(Command::CheckTimeoutKill { id, target_pids }).await;
             });
             return Ok(());
         }

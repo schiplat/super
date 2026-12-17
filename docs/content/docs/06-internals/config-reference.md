@@ -204,7 +204,7 @@ Programs are declared in **stack files**, not in `super.toml`. `[include].files`
 
 | Key | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `files` | list of string | `[]` | Glob patterns for program stack files, e.g. `["conf/conf.d/*.toml"]`. **TOML is the default format** (`.toml` or no extension); legacy `.json` stacks are still parsed and can be mixed in the same glob. Relative patterns resolve under `SUPER_ROOT`; patterns that resolve outside `SUPER_ROOT` are skipped. |
+| `files` | list of string | `[]` | Glob patterns for program stack files, e.g. `["conf/conf.d/*.toml"]`. **TOML is the default format** (`.toml` or no extension); legacy `.json` stacks are still parsed and can be mixed in the same glob. Relative patterns resolve under `SUPER_ROOT`; patterns containing `..` or resolving outside `SUPER_ROOT` are skipped, and each matched file is canonicalized so symlinks pointing outside the root are ignored. |
 
 ```toml
 # super.toml — [include]
@@ -320,10 +320,10 @@ Per-program lifecycle shell hooks. Full behavior table: [Lifecycle Hooks](/docs/
 
 | Key | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `pre_start` | string | — | Run before spawn; non-zero exit aborts start. |
-| `post_start` | string | — | Run after PID assigned (async). |
-| `pre_stop` | string | — | Run before stop signal (sync). |
-| `post_stop` | string | — | Run after process exits (async). |
+| `pre_start` | string | — | Run before spawn; non-zero exit or 30 s timeout aborts start. |
+| `post_start` | string | — | Run after PID assigned (async, 30 s cap). |
+| `pre_stop` | string | — | Run before stop signal (sync, 30 s cap). |
+| `post_stop` | string | — | Run after process exits (async, 30 s cap). |
 
 ### `health_check`
 

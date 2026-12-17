@@ -55,7 +55,7 @@ timeout_secs = 10         # request timeout in seconds
 
 {{< /tabs >}}
 
-Webhook requests are `POST` with `Content-Type: application/json` and the same JSON body used for local hooks. Non-2xx responses and timeouts are logged as warnings only — webhooks never block process management.
+Webhook requests are `POST` with `Content-Type: application/json` and the same JSON body used for local hooks. Non-2xx responses and timeouts are logged as warnings only — webhooks never block process management. Local command hooks that exceed `timeout_secs` are killed together with their child processes (logged as a failure).
 
 Reload hooks without restarting programs:
 

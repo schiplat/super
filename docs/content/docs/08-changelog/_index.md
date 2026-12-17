@@ -66,6 +66,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Credential-bearing files (snapshot temp file, CLI config, SQLite sidecars) are created owner-only instead of tightened after writing.
 - `super doctor` audits permissions on every sensitive path (config, snapshot, event store and sidecars, auth store) and flags group/world access.
 - Events summary totals now respect the same filters as the event list.
+- **Lifecycle hooks are capped at 30 s and timed out hooks are killed** (process group, no orphaned children); event hooks that time out are killed with their children too instead of being left running. A hung `pre_start` / `pre_stop` script can no longer stall the manager loop indefinitely.
+- **`[include].files` stays confined to `SUPER_ROOT`.** Patterns containing `..` are rejected and every matched entry is canonicalized and re-checked, so relative/absolute traversal and symlinks pointing outside the root can no longer inject stack files.
+- **Multi-instance health and stop handling is per PID.** Health probes are attributed to the instance that sent them (a failing scheduled-task instance no longer marks/restarts its siblings), and the SIGKILL timeout watchdog escalates for every signalled instance, not just the primary.
+- **Renaming a program rewrites inbound `depends_on` references** so dependents keep resolving instead of becoming dangling WAITING.
+- **Custom log paths are resolved before spawning** — a path-resolution failure aborts the start cleanly instead of leaving an unmanaged child process.
+- **Cron catch-up batches respect `max_queued`** — a batch of missed runs is dropped when `queued + runs` would exceed the cap instead of overshooting it.
 
 ## [1.9.4] - 2026-11-19
 

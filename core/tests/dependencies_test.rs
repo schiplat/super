@@ -1,4 +1,4 @@
-use common::{CreateProgramRequest, ProcessStatus};
+use common::{CreateProgramRequest, ProcessStatus, UpdateProgramRequest};
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 use super_core::ManagerHandle;
@@ -345,4 +345,41 @@ async fn wait_state_is(handle: &ManagerHandle, id: Uuid, want: ProcessStatus) {
         );
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
+}
+
+/// Renaming a dependency must rewrite inbound `depends_on` references so
+/// dependents keep resolving instead of silently becoming dangling WAITING.
+#[tokio::test]
+async fn renaming_program_rewrites_dependent_depends_on() {
+    let (handle, _tmp) = setup_manager().await;
+
+    let dep_id = create_sleep(&handle, "db-old", vec![]).await;
+    let app_id = create_sleep(&handle, "app", vec!["db-old".to_string()]).await;
+
+    handle
+        .update_program(
+            dep_id,
+            UpdateProgramRequest {
+                name: Some("db-new".to_string()),
+                ..Default::default()
+            },
+        )
+        .await
+        .expect("rename failed");
+
+    let dep = handle.get_program(dep_id).await.expect("get dep");
+    assert_eq!(dep.config.name, "db-new");
+
+    let app = handle.get_program(app_id).await.expect("get app");
+    assert_eq!(
+        app.config.depends_on,
+        vec!["db-new".to_string()],
+        "dependent depends_on must follow the rename"
+    );
+
+    // The renamed dependency still resolves: starting the dependent brings
+    // both up instead of leaving it WAITING.
+    handle.start_program(app_id).await.expect("start app");
+    wait_running_or_healthy(&handle, dep_id).await;
+    wait_running_or_healthy(&handle, app_id).await;
 }
