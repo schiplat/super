@@ -607,7 +607,7 @@ function scrollToSection(key: string) {
               <span class="text-[11px] uppercase tracking-wider text-muted-foreground/70 font-semibold">Preview</span>
               <code class="block mt-1 text-xs font-mono text-foreground/80 break-all">{{ fullCommandLine || '(empty)' }}</code>
             </div>
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-3 mt-4">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3 mt-4">
               <div class="form-control">
                 <label class="label pt-0 pb-2"><span class="label-text text-xs font-medium text-foreground/75">Working Directory<a :href="docRef('identity--execution')" target="_blank" class="inline-flex ml-1 text-foreground/25 hover:text-primary align-text-bottom" title="Docs"><ExternalLink class="w-3 h-3" /></a></span></label>
                 <input v-model="form.cwd" type="text" class="field-control font-mono text-sm" />
@@ -615,10 +615,6 @@ function scrollToSection(key: string) {
               <div class="form-control">
                 <label class="label pt-0 pb-2"><span class="label-text text-xs font-medium text-foreground/75">Run As User<a :href="docRef('identity--execution')" target="_blank" class="inline-flex ml-1 text-foreground/25 hover:text-primary align-text-bottom" title="Docs"><ExternalLink class="w-3 h-3" /></a></span></label>
                 <input v-model="form.user" type="text" class="field-control font-mono text-sm" />
-              </div>
-              <div class="form-control">
-                <label class="label pt-0 pb-2"><span class="label-text text-xs font-medium text-foreground/75">Run As Group</span></label>
-                <input v-model="form.group" type="text" class="field-control font-mono text-sm" />
               </div>
             </div>
 

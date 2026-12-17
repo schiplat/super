@@ -69,6 +69,8 @@ const saving = ref(false)
 const testing = ref(false)
 const disabling = ref(false)
 const showDisable = ref(false)
+/** Shown inside the Disable SSO dialog: a page-level notice sits behind the modal. */
+const disableError = ref('')
 
 const errors = ref<string[]>([])
 const notice = ref<{ tone: 'info' | 'success' | 'warning' | 'danger'; text: string } | null>(null)
@@ -431,6 +433,7 @@ async function testConnection() {
 async function disable() {
   disabling.value = true
   notice.value = null
+  disableError.value = ''
   try {
     const response = await apiClient.post<{ revoked_sessions: number }>(
       '/api/v1/auth/oidc/disable',
@@ -442,7 +445,7 @@ async function disable() {
     }
     await load()
   } catch (error) {
-    notice.value = { tone: 'danger', text: apiError(error) }
+    disableError.value = apiError(error)
   } finally {
     disabling.value = false
   }
@@ -1347,18 +1350,21 @@ onMounted(async () => {
 
     <UiDialog
       :open="showDisable"
-      @update:open="(value) => (showDisable = value)"
+      @update:open="(value) => { showDisable = value; if (!value) disableError = '' }"
       title="Disable SSO?"
     >
       <template #description>
         All SSO sessions are revoked immediately. Users sign in with
         <code class="font-mono">[server].auth_secret</code> until SSO is enabled again.
       </template>
-      <div class="mt-2 flex items-center justify-end gap-2">
-        <UiButton variant="secondary" @click="showDisable = false">Cancel</UiButton>
-        <UiButton variant="destructive" :disabled="disabling" @click="disable">
-          {{ disabling ? 'Disabling…' : 'Disable SSO' }}
-        </UiButton>
+      <div class="mt-2 space-y-3">
+        <p v-if="disableError" class="text-xs font-medium text-destructive">{{ disableError }}</p>
+        <div class="flex items-center justify-end gap-2">
+          <UiButton variant="secondary" @click="showDisable = false">Cancel</UiButton>
+          <UiButton variant="destructive" :disabled="disabling" @click="disable">
+            {{ disabling ? 'Disabling…' : 'Disable SSO' }}
+          </UiButton>
+        </div>
       </div>
     </UiDialog>
 

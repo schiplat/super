@@ -7,6 +7,7 @@ import { Trash2, RotateCw, Loader2, Play, Square, AlertTriangle, MoreHorizontal,
 import apiClient from '@/api/client';
 import UiButton from '@/components/ui/UiButton.vue';
 import UiDialog from '@/components/ui/UiDialog.vue';
+import { alertDialog } from '@/lib/app-dialog';
 
 const props = withDefaults(defineProps<{
   id: string;
@@ -73,6 +74,11 @@ async function hotReload() {
   closeDropdown();
   try {
     await apiClient.post(`/api/v1/programs/${props.id}/signal`, { signal: 'hup' });
+  } catch (err: any) {
+    await alertDialog(`Hot reload failed: ${err.response?.data?.message || err.message}`, {
+      title: 'Hot reload failed',
+      variant: 'destructive',
+    });
   } finally {
     hotReloading.value = false;
   }

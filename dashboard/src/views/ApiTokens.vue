@@ -66,11 +66,14 @@ const copiedKey = ref('')
 /** Renew target: set on the first click, confirmed in the dialog. */
 const renewTarget = ref<ApiTokenInfo | null>(null)
 const renewing = ref(false)
+/** Shown inside the renew dialog: a page-level notice would sit behind the modal. */
+const renewError = ref('')
 
 /** Role change target: updated in place, no secret re-distribution. */
 const roleTarget = ref<ApiTokenInfo | null>(null)
 const roleValue = ref<SsoRole>('viewer')
 const changingRole = ref(false)
+const roleError = ref('')
 
 /** From /auth/status: drives the auth_secret banner and the empty-state hint. */
 interface AuthStatusLite {
@@ -251,6 +254,7 @@ async function renewToken() {
   if (!renewTarget.value || renewing.value) return
   const isSelf = isCurrentSession(renewTarget.value.token_prefix)
   renewing.value = true
+  renewError.value = ''
   try {
     const response = await apiClient.post<ApiTokenCreateResult>(
       `/api/v1/auth/tokens/${renewTarget.value.id}/renew`,
@@ -266,13 +270,19 @@ async function renewToken() {
     await loadTokens()
     await loadAuthStatus()
   } catch (error) {
-    notice.value = { tone: 'danger', text: apiError(error) }
+    renewError.value = apiError(error)
   } finally {
     renewing.value = false
   }
 }
 
+function openRenewDialog(token: ApiTokenInfo) {
+  renewError.value = ''
+  renewTarget.value = token
+}
+
 function openRoleDialog(token: ApiTokenInfo) {
+  roleError.value = ''
   roleTarget.value = token
   roleValue.value = token.role
 }
@@ -282,6 +292,7 @@ async function changeRole() {
   const target = roleTarget.value
   const isSelf = isCurrentSession(target.token_prefix)
   changingRole.value = true
+  roleError.value = ''
   try {
     await apiClient.put(`/api/v1/auth/tokens/${target.id}`, { role: roleValue.value })
     roleTarget.value = null
@@ -290,7 +301,7 @@ async function changeRole() {
     // Changing your own token's role changes what this browser may do next.
     if (isSelf) await authStore.fetchProfile()
   } catch (error) {
-    notice.value = { tone: 'danger', text: apiError(error) }
+    roleError.value = apiError(error)
   } finally {
     changingRole.value = false
   }
@@ -435,7 +446,7 @@ onMounted(() => {
             variant="ghost"
             size="sm"
             title="Rotate the secret (the old value stops working)"
-            @click="renewTarget = token"
+            @click="openRenewDialog(token)"
           >
             <RefreshCw class="h-3.5 w-3.5" />
             Renew
@@ -498,6 +509,7 @@ onMounted(() => {
         </UiField>
         <UiField
           label="Name"
+          required
           :hint="
             newTokenPurpose === 'personal'
               ? 'Person name or email — shown as their identity; must be unique among live personal tokens.'
@@ -558,7 +570,7 @@ onMounted(() => {
     <!-- change role: applied in place, the secret stays the same -->
     <UiDialog
       :open="roleTarget !== null"
-      @update:open="(value) => { if (!value) roleTarget = null }"
+      @update:open="(value) => { if (!value) { roleTarget = null; roleError = '' } }"
       :title="`Change role for “${roleTarget?.name ?? ''}”`"
     >
       <template #description>
@@ -577,6 +589,7 @@ onMounted(() => {
         >
           This is the token you are signed in with — lowering its role will reduce your access immediately.
         </p>
+        <p v-if="roleError" class="text-xs font-medium text-destructive">{{ roleError }}</p>
         <div class="flex items-center justify-end gap-2">
           <UiButton variant="secondary" @click="roleTarget = null">Cancel</UiButton>
           <UiButton
@@ -592,7 +605,7 @@ onMounted(() => {
     <!-- renew confirm: rotation invalidates the current secret immediately -->
     <UiDialog
       :open="renewTarget !== null"
-      @update:open="(value) => { if (!value) renewTarget = null }"
+      @update:open="(value) => { if (!value) { renewTarget = null; renewError = '' } }"
       title="Renew token?"
     >
       <template #description>
@@ -600,11 +613,14 @@ onMounted(() => {
         stops working immediately — update the CLI or automation that uses it. The name, role and
         expiry are unchanged.
       </template>
-      <div class="mt-2 flex items-center justify-end gap-2">
-        <UiButton variant="secondary" @click="renewTarget = null">Cancel</UiButton>
-        <UiButton :disabled="renewing" @click="renewToken">
-          {{ renewing ? 'Renewing…' : 'Renew token' }}
-        </UiButton>
+      <div class="mt-2 space-y-3">
+        <p v-if="renewError" class="text-xs font-medium text-destructive">{{ renewError }}</p>
+        <div class="flex items-center justify-end gap-2">
+          <UiButton variant="secondary" @click="renewTarget = null">Cancel</UiButton>
+          <UiButton :disabled="renewing" @click="renewToken">
+            {{ renewing ? 'Renewing…' : 'Renew token' }}
+          </UiButton>
+        </div>
       </div>
     </UiDialog>
 
