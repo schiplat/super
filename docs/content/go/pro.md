@@ -11,7 +11,7 @@ One subscription unlocks the official plugin set on the same **`superd`** / **`s
 | **notify** | Production alerting: Slack / DingTalk / Feishu / Teams / custom webhooks, channel routing, hot-reload via `conf/notify.toml`, and [storm suppression](/docs/05-advanced-management/event-notifications#storm-suppression) (rate limits + inhibition) so incident bursts do not flood your channels. Complements `[[event_hooks]]`; does not replace them. Adds the **Notifications** page to the dashboard when loaded. |
 | **isolation** | Linux cgroups v2 CPU/memory limits per program (hot-update without restart). **Linux only.** |
 
-Authentication (`auth_secret`, named `su_…` tokens, **OIDC SSO** with Signet recommended), viewer/operator/admin RBAC, the operation audit log (`logs/audit.log`), the embedded dashboard (including **Hot Reload**), and `[[event_hooks]]` are **built into the OSS core** — no plugin or license needed.
+Authentication (`auth_secret`, named `su_…` tokens, **Signet OIDC SSO**), viewer/operator/admin RBAC, the operation audit log (`logs/audit.jsonl`), the embedded dashboard (including **Hot Reload**), and `[[event_hooks]]` are **built into the OSS core** — no plugin or license needed.
 
 Compare editions in the [feature matrix](/docs/07-editions/feature-matrix/).
 
@@ -53,15 +53,15 @@ That version scope stays valid **after the 365-day term**: you may keep running 
 
 ### Version timeline
 
-The chart below shows what a key covers (example for a key issued on the **1.5.x** line, matching the current Super release). The green range remains usable **during and after** the 365-day term:
+The chart below shows what a key covers (example for a key issued on the **1.9.x** line, matching the current Super release). The green range remains usable **during and after** the 365-day term:
 
-{{< license-version-scope issued="1.5.x" through="1.7.x" next="1.8.x" >}}
+{{< license-version-scope issued="1.9.x" through="1.11.x" next="1.12.x" >}}
 
 ```mermaid
 flowchart LR
-  I["Issued for<br/>Super 1.5.x"] --> F["Free newer versions<br/>1.6.x … 1.7.x"]
+  I["Issued for<br/>Super 1.9.x"] --> F["Free newer versions<br/>1.10.x … 1.11.x"]
   F --> K["Keep using after<br/>365-day term ends"]
-  F --> R["Needs renewal<br/>1.8.x+ / next major"]
+  F --> R["Needs renewal<br/>1.12.x+ / next major"]
   style I fill:#0f766e,stroke:#0f766e,color:#fff
   style F fill:#14b8a6,stroke:#0f766e,color:#fff
   style K fill:#ecfdf5,stroke:#0f766e,color:#134e4a
@@ -70,11 +70,11 @@ flowchart LR
 
 | | What it means |
 |---|---|
-| **Issued for** | The Super line stamped when your key is created (example: `1.5.x`). |
-| **Free newer versions** | Newer minor lines through the signed max (example: `1.6.x` and `1.7.x`) — no extra payment. |
+| **Issued for** | The Super line stamped when your key is created (example: `1.9.x`). |
+| **Free newer versions** | Newer minor lines through the signed max (example: `1.10.x` and `1.11.x`) — no extra payment. |
 | **After 365 days** | **Still usable** on that same issued→max scope. Plugins are not revoked at expiry. |
-| **Needs renewal** | Past the max (example: `1.8.x+`) or a new major — renew to follow newer releases. |
+| **Needs renewal** | Past the max (example: `1.12.x+`) or a new major — renew to follow newer releases. |
 
-Current policy example: issued minor line **plus two** newer minor lines (`1.5.x` → through `1.7.x`). Your key shows the exact scope.
+Current policy example: issued minor line **plus two** newer minor lines (`1.9.x` → through `1.11.x`). Your key shows the exact scope.
 
 **Summary:** 365 days is the annual term; the **version scope** is what you keep using afterward. The open-source `superd` / `super` binaries remain usable at any version without plugins.

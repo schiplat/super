@@ -96,14 +96,18 @@ fn text<'a>(value: &'a Value, key: &str) -> &'a str {
 }
 
 async fn status(ctx: &Context) -> anyhow::Result<()> {
-    let state = expect_json(
-        ctx.client
-            .get(url(ctx, "/api/v1/auth/status"))
-            .send()
-            .await?,
-        "reading the auth status",
-    )
-    .await?;
+    let state_response = ctx
+        .client
+        .get(url(ctx, "/api/v1/auth/status"))
+        .send()
+        .await?;
+    // An open loopback instance (no gate yet) answers 404 here by design;
+    // report it as `none` instead of failing the whole status command.
+    let state = if state_response.status() == reqwest::StatusCode::NOT_FOUND {
+        json!({ "mode": "none", "sso": { "enabled": false, "available": false } })
+    } else {
+        expect_json(state_response, "reading the auth status").await?
+    };
     let view = expect_json(
         ctx.client
             .get(url(ctx, "/api/v1/auth/oidc/config"))
@@ -119,20 +123,43 @@ async fn status(ctx: &Context) -> anyhow::Result<()> {
         .and_then(|sso| sso.get("enabled"))
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    println!(
-        "SSO:           {}",
-        if sso_enabled { "enabled" } else { "disabled" }
-    );
-
-    if view
+    let configured = view
         .get("configured")
         .and_then(Value::as_bool)
-        .unwrap_or(false)
-    {
+        .unwrap_or(false);
+    if configured {
+        println!(
+            "SSO:           {}",
+            if sso_enabled { "enabled" } else { "disabled" }
+        );
+    } else {
+        println!("SSO:           not configured");
+        println!(
+            "               Signet is the officially supported identity provider — https://github.com/schiplat/signet"
+        );
+    }
+
+    if configured {
         let config = &view["config"];
         println!("Issuer:        {}", text(config, "issuer"));
         println!("Client ID:     {}", text(config, "client_id"));
+        println!("Public URL:    {}", text(config, "public_base_url"));
         println!("Redirect URI:  {}", text(&view, "redirect_uri"));
+        println!("Scopes:        {}", text(config, "scopes"));
+        println!("Groups claim:  {}", text(config, "groups_claim"));
+        println!("Token auth:    {}", text(config, "token_auth_method"));
+        println!(
+            "Allow http:    {}",
+            if config
+                .get("allow_insecure_issuer")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+            {
+                "yes (loopback issuer only)"
+            } else {
+                "no"
+            }
+        );
         println!(
             "Client secret: {}",
             match view.get("secret_updated_at").and_then(Value::as_u64) {
@@ -151,8 +178,6 @@ async fn status(ctx: &Context) -> anyhow::Result<()> {
             format_ts(view.get("updated_at").and_then(Value::as_u64)),
             text(&view, "updated_by")
         );
-    } else {
-        println!("SSO:           not configured");
     }
     println!(
         "Break-glass:   {}",
@@ -297,6 +322,23 @@ async fn enable(ctx: &Context, action: &SsoCommands) -> anyhow::Result<()> {
             .collect::<anyhow::Result<Vec<_>>>()?;
         config["role_rules"] = json!(rules);
     }
+    // Group-based role rules need the `groups` scope: Signet only emits the
+    // groups claim when it is requested, and it must also be allowed on the
+    // registered client.
+    let uses_groups = config["role_rules"].as_array().is_some_and(|rules| {
+        rules
+            .iter()
+            .any(|rule| rule.pointer("/match/groups_any").is_some())
+    });
+    if uses_groups {
+        let scopes = config["scopes"].as_str().unwrap_or("").to_string();
+        if !scopes.split_whitespace().any(|scope| scope == "groups") {
+            config["scopes"] = json!(format!("{scopes} groups").trim());
+            println!(
+                "Added the `groups` scope for group-based role rules — make sure the Signet client allows it."
+            );
+        }
+    }
     config["enabled"] = json!(!disabled);
 
     for (field, flag) in [
@@ -370,14 +412,35 @@ async fn test(ctx: &Context) -> anyhow::Result<()> {
     )
     .await?;
     println!("Discovery OK.");
-    for key in [
-        "issuer",
-        "authorization_endpoint",
-        "token_endpoint",
-        "jwks_uri",
-    ] {
+    println!("  issuer: {}", text(&discovery, "issuer"));
+    println!(
+        "  issuer match: {}",
+        if discovery
+            .get("issuer_match")
+            .and_then(Value::as_bool)
+            .unwrap_or(true)
+        {
+            "yes"
+        } else {
+            "no — the provider reports a different issuer"
+        }
+    );
+    for key in ["authorization_endpoint", "token_endpoint", "jwks_uri"] {
         println!("  {key}: {}", text(&discovery, key));
     }
+    println!(
+        "  end-session: {}",
+        if discovery
+            .get("end_session_available")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+        {
+            "available — sign-out ends the provider session"
+        } else {
+            "not advertised — sign-out is local only"
+        }
+    );
+    println!("  client auth: {}", text(&discovery, "client_auth"));
     Ok(())
 }
 

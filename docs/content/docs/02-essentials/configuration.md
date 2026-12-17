@@ -60,7 +60,7 @@ Super defaults to **restrictive, fail-closed** behaviour in OSS. You can opt int
 | **OTA downloads** | Remote URLs must be **HTTPS**; cloud metadata endpoints blocked | Use HTTPS release URLs; loopback HTTP allowed for local dev only |
 | **Health HTTP probes** | `http://` and `https://` only; no file or exotic schemes | Point probes at your service URLs |
 | **Plugin libraries** | Loaded only from `$SUPER_ROOT/plugins/` after license verification | Ship authorized `.so` / `.dylib` from your subscription package |
-| **Include stacks** | `[include].files` globs outside `SUPER_ROOT` are skipped | Keep stack JSON under your install root |
+| **Include stacks** | `[include].files` globs outside `SUPER_ROOT` are skipped | Keep stack files (TOML or JSON) under your install root |
 | **API responses** | Env keys matching `SECRET`, `PASSWORD`, `TOKEN`, `KEY`, `CREDENTIAL` are masked | See [Environment & Secrets](/docs/02-essentials/environment-secrets) |
 | **Swagger UI** | Off by default (`enable_docs = false`); when on, served at `/api/docs` | Set `enable_docs = true` only on trusted localhost setups |
 

@@ -15,7 +15,7 @@ The core is open-source under the [**MIT License**](https://opensource.org/licen
 | Binaries | `superd` + `super` (MIT) | **The same binaries** — drop-in enable, no reinstall |
 | What enables it | install & run | a valid `[license].key` in `conf/super.toml` **and** plugin libraries under `$SUPER_ROOT/plugins/` |
 | Plugins loaded | none | authorized ones only (verified against the key) — `notify`, `isolation` |
-| Feature examples | process management, OTA, health checks, cron, event hooks, log rotation, **embedded Dashboard**, `auth_secret` + named API tokens (`su_…`) + RBAC + **OIDC SSO** (Signet recommended), operation audit (`logs/audit.jsonl`) | + cgroup limits (`isolation`, Linux), notifications (`notify`) and its dashboard page |
+| Feature examples | process management, OTA, health checks, cron, event hooks, log rotation, **embedded Dashboard**, `auth_secret` + named API tokens (`su_…`) + RBAC + **Signet OIDC SSO**, operation audit (`logs/audit.jsonl`) | + cgroup limits (`isolation`, Linux), notifications (`notify`) and its dashboard page |
 | License | MIT | Commercial plugin license (see [Get Super Pro](/go/pro/)) |
 
 Licensed plugins are optional `.so` / `.dylib` files loaded at runtime after license verification — same binaries, no separate “Premium daemon.” If `[license].key` is absent (or invalid without licensed intent), `superd` runs in OSS mode and ignores the plugin directory.

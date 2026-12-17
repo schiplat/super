@@ -45,7 +45,7 @@ Every cron firing is recorded in the program's event history (SQLite, default `d
 | `cron_spawn_failed` | The run could not be spawned | `msg` carries the spawn error |
 | `queue_full` | A firing was dropped because the queue was full | See overlap policy below |
 
-Use these to audit execution history: `super events <name> --type cron_exit` lists all runs with their durations and exit codes.
+Use these to audit execution history: `super events <name> --event-type cron_exit` lists all runs with their durations and exit codes.
 
 ## Overlap Policy
 

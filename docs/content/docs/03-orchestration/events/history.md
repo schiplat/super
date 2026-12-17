@@ -48,7 +48,7 @@ By default events are pruned after **30 days** (once per UTC day). Set `events_k
 ```bash
 super events <name|id>                    # all recorded events (newest first)
 super events <name|id> --limit 10         # last 10 events
-super events <name|id> --type process_fatal   # only fatal events
+super events <name|id> --event-type process_fatal   # only fatal events
 super events <name|id> --exit-code 1      # only runs that exited with code 1
 super events <name|id> --q "oom"          # free-text match on the message
 super events <name|id> --from 1735689600 --to 1735776000   # time window (Unix seconds)
@@ -60,7 +60,7 @@ super events <name|id> --stats            # retention statistics instead of the 
 | `--limit N` | int | all events | Show only the N most recent events |
 | `--from TS` | int | — | Inclusive start of the time window (Unix seconds) |
 | `--to TS` | int | — | Inclusive end of the time window (Unix seconds) |
-| `--type NAME` | string | — | Exact event type (e.g. `process_fatal`, `cron_exit`, `health_restart`) |
+| `--event-type NAME` | string | — | Exact event type (e.g. `process_fatal`, `cron_exit`, `health_restart`) |
 | `--exit-code N` | int | — | Exact exit code |
 | `--q TEXT` | string | — | Free-text match on the event message |
 | `--stats` | flag | — | Show counts by event type and the retained time range |
@@ -104,21 +104,21 @@ super events my-worker --stats
 ### Audit cron runs
 
 ```bash
-super events <name> --type cron_exit        # all runs, with duration_secs
-super events <name> --type cron_exit --stats   # how many, and over what range
+super events <name> --event-type cron_exit        # all runs, with duration_secs
+super events <name> --stats                       # overall counts and retained range
 ```
 
 ### Diagnose a restart loop
 
 ```bash
-super events <name> --type process_fatal     # why it stopped
-super events <name> --type health_restart    # health-driven restarts
+super events <name> --event-type process_fatal     # why it stopped
+super events <name> --event-type health_restart    # health-driven restarts
 super events <name> --q "oom"                # message text search
 ```
 
 ### Check for OOM kills
 
 ```bash
-super events <name> --type memory_oom_kill   # cgroup OOM confirmations (isolation plugin)
+super events <name> --event-type memory_oom_kill   # cgroup OOM confirmations (isolation plugin)
 super events <name> --exit-code 137          # conventional 128+SIGKILL exits
 ```

@@ -25,7 +25,7 @@ The Dashboard is the browser UI for `superd`. **It is embedded in the `superd` b
 **http://localhost:9002** (default; see `port` in config)
 
 - **Loopback (default):** open until you set `auth_secret` or enable SSO. Set `auth_secret` in `conf/super.toml` to require the admin Bearer — see [Authentication](/docs/02-essentials/authentication).
-- **With auth on:** sign in with `auth_secret`, a named API token (`su_…`), or SSO. Prefer generated `su_…` tokens for day-to-day login; config `auth_secret` remains usable until an Admin disables it.
+- **With auth on:** sign in with `auth_secret`, a named API token (`su_…`), or SSO (the login page reads **Sign in with Signet** and links to the Signet project). Prefer generated `su_…` tokens for day-to-day login; config `auth_secret` remains usable until an Admin disables it.
 
 ## Dashboard tour
 
@@ -39,7 +39,7 @@ The shell uses a left sidebar (collapsible) with two groups: **Overview · Progr
 - **Stacks** — the JSON stack editor with diff/confirm before apply.
 - **Events** — the global event history across every program (filters, severity chips, pagination).
 - **Settings → General** (Admin only) — Web-managed runtime settings for `super.toml` fields (log level, audit retention/alerts, auth throttle, flapping thresholds, event retention, child logging). Each row shows its effective value, default, source (`Default` / `super.toml` / `Web override`), and when it takes effect; file-managed settings are listed read-only with secrets masked. See [Runtime settings](/docs/06-internals/config-reference/#runtime-settings-web-managed).
-- **Settings → SSO** — SSO (OIDC) provider, client secret, ordered role rules, sessions and audit; see [SSO (OIDC)](/docs/02-essentials/sso/). License status lives in the account menu.
+- **Settings → SSO** — Signet (OIDC) provider, client secret, ordered role rules, sessions and audit; see [SSO (OIDC)](/docs/02-essentials/sso/). An unconfigured instance opens a collapsible **Supported provider: Signet** guide (Docker quick start, issuer/public-base-URL setup, client registration, one-click **Use Signet preset**); it auto-collapses after Save & apply, and the Hide/Show choice persists. License status lives in the account menu.
 - **Settings → API Tokens** — create (personal tokens default to a 90-day expiry; automation tokens default to no expiry, both editable), one-time reveal, renew, revoke, and **Disable auth_secret**; see [Authentication](/docs/02-essentials/authentication/#api-tokens).
 - **Settings → Audit** (Admin only) — browse and filter the hash-chained audit stream, check chain integrity, inspect a record's JSON, and export filtered NDJSON; see [Operation Audit](/docs/05-advanced-management/operation-audit/).
 - **Settings → Notifications** (💎, when the `notify` plugin is loaded) — webhook channels, routing rules, and delivery log; see [Event Notifications](/docs/05-advanced-management/event-notifications/).

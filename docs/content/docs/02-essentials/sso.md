@@ -1,16 +1,16 @@
 ---
 title: "SSO (OIDC)"
 weight: 4
-description: "Sign in to the dashboard and CLI with an OpenID Connect (OIDC) provider — Authorization Code + PKCE, local sessions, role mapping. Signet is the recommended provider."
+description: "Sign in to the dashboard and CLI with Signet (OIDC) — Authorization Code + PKCE, local sessions, role mapping. Signet is the only officially supported provider."
 aliases:
   - /docs/02-essentials/sso/
 ---
 
 **On this page:** [How it works](#how-it-works) → [Setup](#setup) → [Role mapping](#role-mapping) → [CLI sign-in](#cli-sign-in) → [Sign-out](#sign-out) → [Break-glass](#break-glass) → [FAQ](#faq).
 
-`superd` supports **OpenID Connect (OIDC)** sign-in for the dashboard and CLI: point it at any standards-compliant OIDC provider (Authorization Code + PKCE, confidential client), map people to the existing `viewer` / `operator` / `admin` roles, and stop sharing the static `auth_secret`. **[Signet](https://github.com/schiplat/signet)**, our identity management platform, is the recommended provider.
+`superd` supports **Signet OIDC** sign-in for the dashboard and CLI: point it at **[Signet](https://github.com/schiplat/signet)**, our identity management platform (Authorization Code + PKCE, confidential client), map people to the existing `viewer` / `operator` / `admin` roles, and stop sharing the static `auth_secret`. Signet is the **only officially supported IdP** — other providers are outside the support scope and test matrix, and no compatibility is promised.
 
-> **Recommended provider: Signet.** superd's OIDC integration is verified and adapted end-to-end against Signet — discovery, PKCE S256, RP-initiated logout, and back-channel logout are all exercised in our test matrix, so the setup below is known-good with it. Other standards-compliant OIDC providers work through the same discovery flow, but they are not part of the regular test matrix; use **Test connection** to confirm discovery and JWKS before enabling.
+> **Supported provider: Signet.** superd's OIDC integration is verified end-to-end against Signet — discovery, PKCE S256, RP-initiated logout, and back-channel logout are all exercised in our test matrix, so the setup below is known-good with it. Use **Test connection** to confirm discovery and JWKS before enabling.
 
 ## How it works
 
@@ -31,36 +31,66 @@ SSO is part of the core auth gate in every edition — a licensed install uses t
 
 Everything is configured in the dashboard: **Settings → SSO** (admin role required). No config-file changes, no restart.
 
-1. **Register the client at your IdP.** The settings page shows the exact values, derived from your *Public base URL*:
+> **Need a Signet server?** Run the official Docker image [`schiplat/signet`](https://hub.docker.com/r/schiplat/signet) next to a PostgreSQL:
+>
+> ```bash
+> docker network create signet-net
+> docker run -d --restart unless-stopped --name signet-db --network signet-net \
+>   -e POSTGRES_USER=signet -e POSTGRES_PASSWORD=signet -e POSTGRES_DB=signet \
+>   postgres:16-alpine
+> docker run -d --restart unless-stopped --name signet --network signet-net -p 8443:8443 \
+>   -e SIGNET_DATABASE_URL=postgres://signet:signet@signet-db:5432/signet \
+>   -v signet_data:/app/data \
+>   schiplat/signet:latest
+> ```
+>
+> Open `http://localhost:8443` — the first visit redirects to `/setup` to create the administrator account (email, display name, password) and sign in. More in the [Signet README](https://github.com/schiplat/signet#quick-start).
+
+1. **Set Signet's issuer** — Signet → **Settings → Server identity → Issuer**: the origin clients use to reach Signet (`http://localhost:8443` for the Docker quick start, `https://sso.example.com` in production) → **Save**. It must match superd's *Issuer URL* exactly.
+2. **Fill the superd form first** — set **Public base URL** (super's origin only) so the page derives the three registration URIs:
    - **Callback** — `https://<your-superd-host>/api/v1/auth/oidc/callback` (missing → sign-in fails)
    - **Back-channel logout** — `https://<your-superd-host>/api/v1/auth/oidc/backchannel-logout` (missing → an IdP-side disable waits for the session's natural expiry instead of revoking immediately)
    - **Post-logout landing** — `https://<your-superd-host>/login?signedout=1` (missing → the browser stays on the provider page after sign-out)
-2. **Fill the form**: issuer URL, client id, public base URL (origin only), scopes (`openid profile email` is the default), groups claim.
-3. **Store the client secret** (write-only; it is kept in the local auth store and never returned by the API).
-4. **Add role rules** — first match wins, no match rejects the sign-in. Selectors are combined with AND; `groups_any` matches any listed group (OR), and `email` only matches a verified address:
+3. **Register the client in Signet** — Signet → **Applications → Register Client** (expand **Advanced options** for the logout URIs, scopes, and IP restriction):
+   - **Client ID**: `super`
+   - **Redirect URIs**: paste **Callback**
+   - **Post-logout Redirect URIs**: paste **Post-logout landing**
+   - **Back-channel logout URI**: paste **Back-channel logout**
+   - **Scopes**: `openid`, `profile`, `email`, `groups` (one per line) — must cover superd's *Scopes* (Signet's default is `openid profile email`; add `groups` on both sides for group-based role rules)
+   - **Restrict by source IP**: off by default — leave it off, or allowlist superd's egress IP/CIDR (when Signet runs in Docker, superd's calls arrive from the Docker bridge gateway, e.g. `172.17.0.1` or your custom network's gateway)
+   - Click **Register**, then copy the **Client secret** from the dialog — it is shown only once.
+4. **Connect superd** — paste **Issuer URL**, **Client ID**, and **Client secret** (the dashboard's **Use Signet preset** fills the Signet defaults: scopes `openid profile email groups`, groups claim `groups`, token endpoint auth `client_secret_basic`). For the local `http://localhost:8443` Docker setup, also switch on **Allow plain-http issuer** (loopback only). The secret is write-only: it is kept in the local auth store and never returned by the API.
+5. **Add role rules** — first match wins, no match rejects the sign-in. Selectors are combined with AND; `groups_any` matches any listed group (OR), and `email` only matches a verified address:
    ```json
    [
      { "match": { "groups_any": ["super-admins"] },  "role": "admin" },
-     { "match": { "sub": "auth0|1234" },             "role": "admin" },
+     { "match": { "sub": "usr_01J9EXAMPLE" },        "role": "admin" },
      { "match": { "email": "ops@example.com" },      "role": "operator" },
      { "match": { "groups_any": ["team-viewers"] },  "role": "viewer" }
    ]
    ```
-   `sub` is the stable identity — prefer it for grants. Up to 200 ordered rules are accepted; a rule with no selectors never matches.
-5. **Session policy** — set the absolute session lifetime (default 12 hours, 5 minutes–30 days) and idle timeout (default 60 minutes, 5 minutes–7 days, never exceeding the lifetime) in the same settings form.
-6. **Test connection** validates discovery + JWKS and reports issuer match, the token endpoint, whether the provider supports RP-initiated logout (end-session), and the negotiated client auth. Then enable SSO. The gate flips immediately; the next dashboard visit shows *Sign in with SSO*. From then on the page keeps a live health note: if a sign-in attempt or test cannot reach the provider while SSO is enabled, a warning banner shows when it last failed and why — so a dark-green switch with a dead provider is never the only signal.
+   `sub` is the stable identity — prefer it for grants. `groups_any` needs the `groups` scope on both sides (superd *Scopes* and the Signet client's *Scopes*); Signet emits the `groups` claim only when that scope is requested. Up to 200 ordered rules are accepted; a rule with no selectors never matches.
+6. **Session policy** — set the absolute session lifetime (default 12 hours, 5 minutes–30 days) and idle timeout (default 60 minutes, 5 minutes–7 days, never exceeding the lifetime) in the same settings form.
+7. **Test connection → Save & apply** — **Test connection** validates discovery + JWKS and reports issuer match, the token endpoint, whether the provider supports RP-initiated logout (end-session), and the negotiated client auth. **Save & apply** with *Sign-in enabled* flips the gate immediately; the next dashboard visit shows *Sign in with Signet*. From then on the page keeps a live health note: if a sign-in attempt or test cannot reach the provider while SSO is enabled, a warning banner shows when it last failed and why — so a dark-green switch with a dead provider is never the only signal.
+
+> **Signet setup gotchas:** the client's **Restrict by source IP** is off by default — if you turn it on, allow superd's egress IP (with Signet in Docker that is the Docker bridge gateway) or authorize/token calls are rejected. superd's *Scopes* must be a subset of the client's allowed scopes (`openid profile email`, plus `groups` for group rules; the Signet preset requests all four), the redirect URIs must match exactly, and PKCE S256 is enforced automatically. Signet's Docker default issuer is `http://localhost:8443` — that needs **Allow plain-http issuer** and must be saved in Signet under Settings → Server identity first.
 
 The CLI can do the same without the dashboard:
 
 ```bash
 printf '%s' "$OIDC_CLIENT_SECRET" | super --server http://… auth sso secret
 super --server http://… auth sso enable \
-  --issuer https://idp.example.com --client-id super \
+  --issuer https://sso.example.com --client-id super \
   --base-url https://super.example.com \
   --role-rule groups=super-admins:admin
 super --server http://… auth sso test      # discovery + JWKS check
 super --server http://… auth sso status
+super --server http://… auth sso disable   # revoke all SSO sessions, fall back to auth_secret
 ```
+
+- `--secret-stdin` on `enable` stores the secret and enables SSO in one command: `printf '%s' "$OIDC_CLIENT_SECRET" | super auth sso enable … --secret-stdin`.
+- Using a `groups=` role rule automatically adds the `groups` scope when it is missing (Signet only emits the `groups` claim when that scope is requested) — make sure the Signet client's allowed scopes include `groups` too. The other fields (`groups_claim`, `token_auth_method`, `allow_insecure_issuer`) keep their Signet-friendly defaults (`groups`, `client_secret_basic`, off).
+- For the local Docker Signet (`http://localhost:8443`), add `--allow-insecure --issuer http://localhost:8443`.
 
 ## Role mapping
 
@@ -79,12 +109,15 @@ Once SSO is the gate, `super login <secret>` no longer applies. Use the device-c
 
 ```bash
 super login --sso
+# Non-default server: super login --sso --url https://super.example.com
 # Approve this sign-in from a signed-in browser:
 #   https://super.example.com/auth/cli?code=XXXX-XXXX
 # Confirm code XXXX-XXXX to finish.
 # Waiting for approval…
 # Signed in via SSO as Ops (admin). Credentials saved to ~/.super/cli.json
 ```
+
+`super auth sso status` prints the stored provider settings (issuer, public URL, scopes, groups claim, token auth, role-rule count); `super auth sso test` reports issuer match, endpoints, end-session support, and client auth.
 
 The CLI session inherits the approving user's role and is revoked by the same controls as any browser session (session list, logout, disable).
 
@@ -111,7 +144,7 @@ Keep `auth_secret` set while SSO is enabled (it is dormant, but it is the recove
 
 ## FAQ
 
-**Which provider should I use?** Signet — it is the provider superd's SSO integration is verified and adapted against, so configuration and sign-out behavior are exercised end-to-end in our test matrix. Other standards-compliant OIDC providers work through the same discovery flow but are not part of that test matrix.
+**Which provider should I use?** Signet — it is the only officially supported provider, and superd's SSO integration is verified and adapted against it end-to-end (configuration, sign-in, and sign-out are covered by our test matrix). Other IdPs are not supported and are not covered by compatibility guarantees.
 
 **Are users stored locally?** No accounts are created. Sessions reference IdP identities; roles come from your rules.
 

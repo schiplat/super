@@ -32,7 +32,8 @@ pub enum Commands {
         /// Authentication secret or access token (omit with --sso)
         #[arg(required_unless_present = "sso")]
         secret: Option<String>,
-        /// Sign in through SSO with a browser device-code approval
+        /// Sign in through SSO with a browser device-code approval (Signet is the
+        /// officially supported provider: https://github.com/schiplat/signet)
         #[arg(long)]
         sso: bool,
         /// Server URL (optional, defaults to configured server)
@@ -42,7 +43,8 @@ pub enum Commands {
     /// Clear saved credentials from ~/.super/cli.json
     Logout,
 
-    /// Configure SSO (OIDC) authentication
+    /// Configure SSO (OIDC) authentication (Signet is the officially supported
+    /// provider: https://github.com/schiplat/signet)
     Auth {
         #[command(subcommand)]
         action: AuthCommands,
@@ -583,7 +585,9 @@ pub enum AuthCommands {
 pub enum SsoCommands {
     /// Show the active gate and the stored SSO configuration
     Status,
-    /// Configure SSO; with --secret-stdin and role rules this enables it
+    /// Configure SSO (Signet is the officially supported provider:
+    /// https://github.com/schiplat/signet); with --secret-stdin and role rules
+    /// this enables it
     Enable {
         /// Issuer URL (https, or loopback http with --allow-insecure)
         #[arg(long)]

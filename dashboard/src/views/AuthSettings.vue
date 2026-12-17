@@ -10,7 +10,19 @@
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { ArrowDown, ArrowUp, Check, Copy, Plus, Trash2 } from 'lucide-vue-next'
+import {
+  ArrowDown,
+  ArrowUp,
+  BookOpen,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  ExternalLink,
+  Plus,
+  Sparkles,
+  Trash2,
+} from 'lucide-vue-next'
 import apiClient from '@/api/client'
 import BasePagination from '@/components/BasePagination.vue'
 import UiButton from '@/components/ui/UiButton.vue'
@@ -72,6 +84,61 @@ const auditLoading = ref(false)
 const denied = ref<SsoDeniedIdentity[]>([])
 const deniedDays = ref(7)
 const copiedKey = ref('')
+
+/** Signet — our open-source identity platform, the recommended IdP for superd. */
+const SIGNET_URL = 'https://github.com/schiplat/signet'
+const SIGNET_RELEASES_URL = 'https://github.com/schiplat/signet/releases'
+const SIGNET_DOCKER_URL = 'https://hub.docker.com/r/schiplat/signet'
+const SIGNET_CLIENT_DOC_URL =
+  'https://github.com/schiplat/signet/blob/master/docs/client-integration.md'
+const SUPER_SSO_DOC_URL = 'https://super.docs.sconts.com/docs/02-essentials/sso/'
+
+const signetSnippet = `# 1. Shared network + PostgreSQL for Signet
+docker network create signet-net
+docker run -d --restart unless-stopped --name signet-db --network signet-net \\
+  -e POSTGRES_USER=signet -e POSTGRES_PASSWORD=signet -e POSTGRES_DB=signet \\
+  postgres:16-alpine
+
+# 2. Signet (Docker Hub: schiplat/signet) — dashboard embedded
+docker run -d --restart unless-stopped --name signet --network signet-net -p 8443:8443 \\
+  -e SIGNET_DATABASE_URL=postgres://signet:signet@signet-db:5432/signet \\
+  -v signet_data:/app/data \\
+  schiplat/signet:latest`
+
+/** The guide collapses once SSO is configured; the manual toggle is remembered. */
+const GUIDE_KEY = 'super_signet_guide_hidden'
+function readGuideHidden(): boolean | null {
+  try {
+    const value = localStorage.getItem(GUIDE_KEY)
+    if (value === '1') return true
+    if (value === '0') return false
+    return null
+  } catch {
+    return null
+  }
+}
+const guideOpen = ref(readGuideHidden() !== true)
+function toggleGuide() {
+  guideOpen.value = !guideOpen.value
+  try {
+    localStorage.setItem(GUIDE_KEY, guideOpen.value ? '0' : '1')
+  } catch {
+    // storage unavailable — the toggle still works for this page view
+  }
+}
+
+/** Fill the fields that follow Signet's canonical OIDC client setup. */
+function applySignetPreset() {
+  // `groups` is what makes group-based role rules work on Signet; the
+  // registered Signet client must allow the same scope list.
+  config.value.scopes = 'openid profile email groups'
+  config.value.groups_claim = 'groups'
+  config.value.token_auth_method = 'client_secret_basic'
+  notice.value = {
+    tone: 'info',
+    text: 'Signet preset applied — scopes now include groups (register the same scopes on the Signet client). Add your Signet issuer URL, client ID, and client secret, then Save & apply.',
+  }
+}
 
 // Client-side pagination for the local sessions and denied sign-in tables.
 const sessionPage = ref(1)
@@ -254,6 +321,10 @@ async function load() {
     view.value = configResponse.data
     config.value = configResponse.data.config ?? emptyConfig()
     rules.value = rulesFromConfig(config.value)
+    // Without an explicit manual choice, a configured instance starts with the
+    // guide collapsed; an unconfigured one opens with it so the first step is
+    // right there. A manual Hide/Show survives reloads via localStorage.
+    if (readGuideHidden() === null) guideOpen.value = !configResponse.data.configured
     sessionHours.value = String(Math.round(config.value.session_ttl_secs / 3600))
     idleMinutes.value = String(Math.round(config.value.idle_timeout_secs / 60))
     sessions.value = sessionsResponse.data.sessions ?? []
@@ -318,6 +389,7 @@ async function save() {
     view.value = response.data
     config.value = response.data.config ?? payload
     rules.value = rulesFromConfig(config.value)
+    if (response.data.configured && readGuideHidden() !== false) guideOpen.value = false
 
     // Enabling SSO switches the gate off the credential this browser used.
     // Continuing would just produce 401s, so hand over to the SSO login page.
@@ -476,7 +548,21 @@ onMounted(async () => {
 
 <template>
   <div class="page-stack">
-    <h1 class="text-xl font-bold tracking-tight">SSO</h1>
+    <div class="flex flex-col gap-1">
+      <h1 class="text-xl font-bold tracking-tight">SSO</h1>
+      <p class="text-sm text-muted-foreground">
+        Single sign-on with
+        <a
+          :href="SIGNET_URL"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="font-medium text-foreground underline decoration-border underline-offset-2 transition-colors hover:decoration-foreground"
+          >Signet</a
+        >
+        — our open-source identity platform, free and officially supported. Other OIDC providers
+        are not officially supported or covered by the test matrix.
+      </p>
+    </div>
     <UiNotice v-if="notice" :tone="notice.tone">{{ notice.text }}</UiNotice>
 
     <div
@@ -515,6 +601,231 @@ onMounted(async () => {
         </div>
       </div>
 
+      <!-- Signet: the recommended, officially supported identity provider.
+           Expanded by default on a fresh install; auto-collapses once SSO is
+           configured, and can be toggled manually at any time. -->
+      <UiSection
+        title="Supported provider: Signet"
+        :description="
+          guideOpen
+            ? 'Signet is our open-source identity platform (SSO / OIDC). superd\'s SSO integration is built and verified end-to-end against it — free in every edition, no license required.'
+            : 'Step-by-step setup and the Docker quick start — expand to view.'
+        "
+      >
+        <template #actions>
+          <UiButton
+            v-if="guideOpen"
+            type="button"
+            variant="secondary"
+            size="sm"
+            @click="applySignetPreset"
+          >
+            <Sparkles class="h-3.5 w-3.5" />
+            Use Signet preset
+          </UiButton>
+          <UiButton
+            type="button"
+            variant="ghost"
+            size="sm"
+            :title="guideOpen ? 'Hide Signet setup guide' : 'Show Signet setup guide'"
+            @click="toggleGuide"
+          >
+            <ChevronUp v-if="guideOpen" class="h-4 w-4" />
+            <ChevronDown v-else class="h-4 w-4" />
+            {{ guideOpen ? 'Hide guide' : 'Show guide' }}
+          </UiButton>
+        </template>
+
+        <div v-if="guideOpen" class="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+          <ol class="space-y-4 text-sm">
+            <li class="flex gap-3">
+              <span
+                class="mt-0.5 flex h-5 w-5 flex-none items-center justify-center rounded-full bg-muted/60 text-[11px] font-semibold text-muted-foreground"
+                >1</span
+              >
+              <div class="min-w-0">
+                <p class="font-medium">Run Signet in Docker</p>
+                <p class="mt-0.5 text-xs leading-snug text-muted-foreground">
+                  Copy the snippet on the right. Open
+                  <code class="font-mono">http://localhost:8443</code> — the first visit redirects
+                  to <code class="font-mono">/setup</code>; create the administrator (email,
+                  display name, password) and sign in.
+                </p>
+                <div class="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-xs">
+                  <a
+                    :href="SIGNET_URL"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="inline-flex items-center gap-1 text-foreground/80 underline decoration-border underline-offset-2 hover:text-foreground"
+                    >GitHub<ExternalLink class="h-3 w-3" /></a
+                  >
+                  <a
+                    :href="SIGNET_RELEASES_URL"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="inline-flex items-center gap-1 text-foreground/80 underline decoration-border underline-offset-2 hover:text-foreground"
+                    >Releases<ExternalLink class="h-3 w-3" /></a
+                  >
+                  <a
+                    :href="SIGNET_DOCKER_URL"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="inline-flex items-center gap-1 text-foreground/80 underline decoration-border underline-offset-2 hover:text-foreground"
+                    >Docker Hub<ExternalLink class="h-3 w-3" /></a
+                  >
+                </div>
+              </div>
+            </li>
+            <li class="flex gap-3">
+              <span
+                class="mt-0.5 flex h-5 w-5 flex-none items-center justify-center rounded-full bg-muted/60 text-[11px] font-semibold text-muted-foreground"
+                >2</span
+              >
+              <div class="min-w-0">
+                <p class="font-medium">Set Signet's issuer</p>
+                <p class="mt-0.5 text-xs leading-snug text-muted-foreground">
+                  In Signet: <span class="font-medium text-foreground/80">Settings → Server
+                  identity → Issuer</span> — the origin clients use to reach Signet (default
+                  <code class="font-mono">http://localhost:8443</code>; use
+                  <code class="font-mono">https://sso.example.com</code> in production) →
+                  <span class="font-medium text-foreground/80">Save</span>. This must match the
+                  Issuer URL below exactly.
+                </p>
+              </div>
+            </li>
+            <li class="flex gap-3">
+              <span
+                class="mt-0.5 flex h-5 w-5 flex-none items-center justify-center rounded-full bg-muted/60 text-[11px] font-semibold text-muted-foreground"
+                >3</span
+              >
+              <div class="min-w-0">
+                <p class="font-medium">Fill in Public base URL here</p>
+                <p class="mt-0.5 text-xs leading-snug text-muted-foreground">
+                  In <span class="font-medium text-foreground/80">Provider connection</span> below,
+                  set <span class="font-medium text-foreground/80">Public base URL</span> to
+                  super's origin (e.g. <code class="font-mono">https://super.example.com</code>) —
+                  the three URIs below update automatically.
+                </p>
+              </div>
+            </li>
+            <li class="flex gap-3">
+              <span
+                class="mt-0.5 flex h-5 w-5 flex-none items-center justify-center rounded-full bg-muted/60 text-[11px] font-semibold text-muted-foreground"
+                >4</span
+              >
+              <div class="min-w-0">
+                <p class="font-medium">Register the client in Signet</p>
+                <p class="mt-0.5 text-xs leading-snug text-muted-foreground">
+                  In Signet: <span class="font-medium text-foreground/80">Applications → Register
+                  Client</span> — expand <span class="font-medium text-foreground/80">Advanced
+                  options</span> for the logout URIs, scopes, and IP restriction:
+                </p>
+                <ul class="mt-1 list-disc space-y-0.5 pl-4 text-xs leading-snug text-muted-foreground">
+                  <li><span class="font-medium text-foreground/80">Client ID</span>: <code class="font-mono">super</code></li>
+                  <li>
+                    <span class="font-medium text-foreground/80">Redirect URIs</span>: paste
+                    <span class="font-medium text-foreground/80">Callback</span> below
+                  </li>
+                  <li>
+                    <span class="font-medium text-foreground/80">Post-logout Redirect URIs</span>:
+                    paste <span class="font-medium text-foreground/80">Post-logout landing</span> below
+                  </li>
+                  <li>
+                    <span class="font-medium text-foreground/80">Back-channel logout URI</span>:
+                    paste <span class="font-medium text-foreground/80">Back-channel logout</span> below
+                  </li>
+                  <li>
+                    <span class="font-medium text-foreground/80">Scopes</span>: <code class="font-mono">openid</code>,
+                    <code class="font-mono">profile</code>, <code class="font-mono">email</code>,
+                    <code class="font-mono">groups</code> (one per line) — must cover superd's
+                    <span class="font-medium text-foreground/80">Scopes</span> below; drop
+                    <code class="font-mono">groups</code> on both sides if you only use email/sub rules
+                  </li>
+                  <li>
+                    <span class="font-medium text-foreground/80">Restrict by source IP</span>: off by
+                    default — leave it off, or allow superd's egress IP/CIDR
+                  </li>
+                </ul>
+                <p class="mt-1 text-xs leading-snug text-muted-foreground">
+                  Click <span class="font-medium text-foreground/80">Register</span>, then copy the
+                  <span class="font-medium text-foreground/80">Client secret</span> from the dialog
+                  — it is shown only once.
+                </p>
+              </div>
+            </li>
+            <li class="flex gap-3">
+              <span
+                class="mt-0.5 flex h-5 w-5 flex-none items-center justify-center rounded-full bg-muted/60 text-[11px] font-semibold text-muted-foreground"
+                >5</span
+              >
+              <div class="min-w-0">
+                <p class="font-medium">Connect super and enable</p>
+                <p class="mt-0.5 text-xs leading-snug text-muted-foreground">
+                  Back here: enter <span class="font-medium text-foreground/80">Issuer URL</span>,
+                  <span class="font-medium text-foreground/80">Client ID</span>
+                  <code class="font-mono">super</code>, and
+                  <span class="font-medium text-foreground/80">Client secret</span>
+                  (<span class="font-medium text-foreground/80">Use Signet preset</span> fills
+                  scopes <code class="font-mono">openid profile email groups</code>, groups claim,
+                  and token endpoint auth). For the local <code class="font-mono">http://localhost:8443</code>
+                  setup, also switch on <span class="font-medium text-foreground/80">Allow plain-http
+                  issuer</span>. Add a role rule (e.g. Email = your Signet admin email →
+                  Admin), click <span class="font-medium text-foreground/80">Test connection</span>,
+                  then <span class="font-medium text-foreground/80">Save &amp; apply</span>.
+                </p>
+              </div>
+            </li>
+          </ol>
+
+          <div class="flex min-w-0 flex-col gap-3">
+            <div class="rounded-xl bg-muted/40 p-3">
+              <div class="flex items-center justify-between gap-2">
+                <p class="text-xs font-medium">Quick start · Docker</p>
+                <UiButton
+                  variant="outline"
+                  size="sm"
+                  class="h-7 w-[30px] px-0"
+                  :class="copiedKey === 'snippet' ? 'text-success' : 'text-muted-foreground'"
+                  :title="copiedKey === 'snippet' ? 'Copied' : 'Copy snippet'"
+                  @click="copyUri('snippet', signetSnippet)"
+                >
+                  <Check v-if="copiedKey === 'snippet'" class="h-3.5 w-3.5" />
+                  <Copy v-else class="h-3.5 w-3.5" />
+                </UiButton>
+              </div>
+              <pre
+                class="mt-2 overflow-x-auto whitespace-pre font-mono text-[11px] leading-relaxed text-muted-foreground"
+              >{{ signetSnippet }}</pre>
+            </div>
+
+            <UiNotice tone="info" title="Docker networking note">
+              Signet in Docker and superd on the host? If you switch on
+              <span class="font-medium">Restrict by source IP</span>, superd's calls arrive from
+              the Docker bridge gateway (e.g. <code class="font-mono">172.17.0.1</code>, or your
+              custom network's gateway) — allowlist that address or leave the restriction off.
+              Redirect URIs must match exactly; PKCE S256 is enforced automatically.
+            </UiNotice>
+
+            <div class="flex flex-wrap gap-x-3 gap-y-1 text-xs">
+              <a
+                :href="SUPER_SSO_DOC_URL"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="inline-flex items-center gap-1 text-muted-foreground underline decoration-border underline-offset-2 hover:text-foreground"
+                ><BookOpen class="h-3 w-3" />Super SSO guide<ExternalLink class="h-3 w-3" /></a
+              >
+              <a
+                :href="SIGNET_CLIENT_DOC_URL"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="inline-flex items-center gap-1 text-muted-foreground underline decoration-border underline-offset-2 hover:text-foreground"
+                >Signet client integration<ExternalLink class="h-3 w-3" /></a
+              >
+            </div>
+          </div>
+        </div>
+      </UiSection>
+
       <!-- enabled but the provider did not answer the last time we tried -->
       <UiNotice
         v-if="config.enabled && view?.active === false"
@@ -532,29 +843,39 @@ onMounted(async () => {
         <div class="flex min-w-0 flex-col gap-6">
           <UiSection
             title="Provider connection"
-            description="Standard OIDC discovery; the issuer must serve /.well-known/openid-configuration."
+            description="Standard OIDC discovery — Signet is the only officially supported provider, verified end-to-end. The issuer must serve /.well-known/openid-configuration, and superd's scopes must be a subset of the client's allowed scopes."
           >
             <div class="grid gap-3 md:grid-cols-2">
-              <UiField label="Issuer URL" required hint="https only, unless it is a loopback dev IdP">
-                <UiInput v-model="config.issuer" placeholder="https://idp.example.com" />
+              <UiField
+                label="Issuer URL"
+                required
+                hint="Signet: the issuer from Settings → Server identity (https://sso.example.com · local Docker default http://localhost:8443) · no trailing slash"
+              >
+                <UiInput v-model="config.issuer" placeholder="https://sso.example.com" />
               </UiField>
-              <UiField label="Client ID" required>
+              <UiField label="Client ID" required hint="Signet: the client ID you registered (e.g. super)">
                 <UiInput v-model="config.client_id" placeholder="super" />
               </UiField>
               <UiField
                 label="Public base URL"
                 required
-                hint="Origin only — every callback is derived from it"
+                hint="Origin only — the three URIs below derive from it and must match Signet exactly"
               >
                 <UiInput v-model="config.public_base_url" placeholder="https://super.example.com" />
               </UiField>
-              <UiField label="Scopes" hint="Comma or space separated · must include openid">
-                <UiInput v-model="config.scopes" placeholder="openid, profile, email" />
+              <UiField
+                label="Scopes"
+                hint="Space or comma separated · must include openid · must be allowed on the Signet client · add groups for group rules"
+              >
+                <UiInput v-model="config.scopes" placeholder="openid profile email groups" />
               </UiField>
-              <UiField label="Groups claim" hint="ID-token claim holding group membership">
+              <UiField
+                label="Groups claim"
+                hint="ID-token claim holding group membership · Signet emits groups only when the groups scope is requested"
+              >
                 <UiInput v-model="config.groups_claim" placeholder="groups" />
               </UiField>
-              <UiField label="Token endpoint auth">
+              <UiField label="Token endpoint auth" hint="Signet advertises both · client_secret_basic is the default">
                 <select v-model="config.token_auth_method" class="field-control">
                   <option value="client_secret_basic">client_secret_basic</option>
                   <option value="client_secret_post">client_secret_post</option>
@@ -609,7 +930,8 @@ onMounted(async () => {
               <div class="min-w-0">
                 <p class="text-sm font-medium">Allow plain-http issuer</p>
                 <p class="text-xs text-muted-foreground">
-                  Only honored for loopback hosts; for local development.
+                  Only honored for loopback hosts — turn on for the Signet Docker quick start
+                  (http://localhost:8443).
                 </p>
               </div>
               <UiSwitch v-model="config.allow_insecure_issuer" aria-label="Allow plain-http issuer" />
@@ -654,6 +976,12 @@ onMounted(async () => {
               <template v-else>
                 <p class="text-sm font-medium">Discovery failed</p>
                 <p class="mt-1 text-xs text-muted-foreground">{{ probe.error }}</p>
+                <p class="mt-2 text-xs text-muted-foreground">
+                  Using Signet? Check that the issuer URL is reachable from superd, the client is
+                  enabled, and — if <span class="font-medium">Restrict by source IP</span> is on —
+                  that superd's egress IP is allowed (with Signet in Docker it arrives from the
+                  Docker bridge gateway).
+                </p>
               </template>
             </div>
 
@@ -678,8 +1006,8 @@ onMounted(async () => {
           </UiSection>
 
           <UiSection
-            title="Register at your provider"
-            description="Copy these into your provider's app registration."
+            title="Register the client in Signet"
+            description="Signet → Applications → Register Client. Other OIDC providers are not officially supported."
           >
             <div class="space-y-1">
               <div
@@ -711,6 +1039,14 @@ onMounted(async () => {
                 </UiButton>
               </div>
             </div>
+
+            <p class="mt-2 text-xs text-muted-foreground">
+              In Signet, the client secret is shown once at creation — paste it into this page
+              right away. The client's allowed scopes must cover superd's
+              <span class="font-medium">Scopes</span> above (Signet defaults to
+              <code class="font-mono">openid profile email</code>; add
+              <code class="font-mono">groups</code> on both sides for group-based role rules).
+            </p>
 
             <details class="mt-2">
               <summary class="cursor-pointer text-xs text-muted-foreground hover:text-foreground">

@@ -89,6 +89,9 @@ pub async fn login_sso(config: &mut CliConfig, url: Option<&str>) -> anyhow::Res
     }
     let start: CliStartResponse = response.json().await?;
 
+    println!(
+        "Signing in via SSO — Signet is the officially supported identity provider: https://github.com/schiplat/signet"
+    );
     match &socket {
         Some(path) => println!(
             "Approve this sign-in from a browser that can reach the dashboard ({base}, socket {}).",

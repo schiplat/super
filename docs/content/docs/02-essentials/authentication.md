@@ -1,13 +1,13 @@
 ---
 title: "Authentication"
 weight: 3
-description: "Built-in authentication for every superd: admin secret, named API tokens (su_…), OIDC SSO (Signet recommended), and the operation audit log."
+description: "Built-in authentication for every superd: admin secret, named API tokens (su_…), Signet OIDC SSO, and the operation audit log."
 aliases:
   - /docs/05-advanced-management/authentication/
   - /docs/05-advanced-management/authentication
 ---
 
-**On this page:** [Can OSS use `--token`?](#can-oss-use---token) → [Credentials](#credentials) → [Admin secret](#admin-secret) → [API tokens](#api-tokens) → [Transport security (TLS)](#transport-security-tls) → [Licensed deployments](#licensed-deployments) → [Managing tokens (HTTP API)](#managing-tokens-http-api) → [Roles](#roles). For signing in with an OIDC provider (Signet recommended), see [SSO (OIDC)](/docs/02-essentials/sso/). Role details and the operation audit log live under [Advanced Management](/docs/05-advanced-management/).
+**On this page:** [Can OSS use `--token`?](#can-oss-use---token) → [Credentials](#credentials) → [Admin secret](#admin-secret) → [API tokens](#api-tokens) → [Transport security (TLS)](#transport-security-tls) → [Licensed deployments](#licensed-deployments) → [Managing tokens (HTTP API)](#managing-tokens-http-api) → [Roles](#roles). For signing in with Signet (the officially supported OIDC provider), see [SSO (OIDC)](/docs/02-essentials/sso/). Role details and the operation audit log live under [Advanced Management](/docs/05-advanced-management/).
 
 Authentication is a **single built-in implementation in `superd`** — the same gate serves OSS and licensed installs. Licensed plugins no longer take over the auth gate: they only add capabilities (`notify`, `isolation`).
 
@@ -35,7 +35,7 @@ super --token 'your-auth-secret' list
 | :--- | :--- | :--- |
 | `auth_secret` (`[server]` in `conf/super.toml`) | ✅ Every edition | Single shared secret; bootstrap Admin Bearer and break-glass credential |
 | Named API tokens (`su_…`, per-token role) | ✅ Every edition | SHA-256-only storage in `data/auth.db`; expiry, renew, revoke |
-| [SSO / OIDC](/docs/02-essentials/sso/) — **Signet** recommended (any standards-compliant OIDC provider) | ✅ Every edition | Sessions + role rules in `data/auth.db` |
+| [Signet OIDC SSO](/docs/02-essentials/sso/) — the only officially supported IdP | ✅ Every edition | Sessions + role rules in `data/auth.db` |
 | `notify` / `isolation` plugins | 💎 Subscription | Add webhook notifications and cgroup limits — they do **not** change how you authenticate |
 
 ---
@@ -223,7 +223,7 @@ State is persisted in the `auth_settings` table of `$SUPER_ROOT/data/auth.db`. W
 API token records, SSO sessions, and `auth_secret_disabled` all live in the owner-only `data/auth.db` (SHA-256 token hashes only). Keep it owner-readable (`chmod 600`) — `super doctor` flags group/world access.
 
 > [!WARNING]
-> Without `auth_secret` and without SSO, `superd` has no `/api/v1/auth/*` routes (loopback stays open; non-loopback refuses to start). Set `auth_secret` for the single admin Bearer and named API tokens (`su_…`), or enable [OIDC SSO](/docs/02-essentials/sso/).
+> Without `auth_secret` and without SSO, the loopback API is open and the middleware injects a local root identity — `GET /api/v1/auth/status` intentionally answers **404** so the shell can infer "no auth", but the other `/api/v1/auth/*` routes are still mounted (token management is usable locally). Non-loopback binds with no auth gate still refuse to start. Set `auth_secret` for the admin Bearer and named API tokens (`su_…`), or enable [Signet SSO](/docs/02-essentials/sso/).
 
 ## Managing Tokens (HTTP API)
 

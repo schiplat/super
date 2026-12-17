@@ -98,7 +98,7 @@ CLI overrides: `--daemon` / `--foreground` / `--pidfile <PATH>`. See [Config ref
 | Command | Alias | Description |
 | :--- | :--- | :--- |
 | [`super login <secret>`](#authentication) | — | Save Bearer credentials to `~/.super/cli.json` (`auth_secret` or a `su_…` token) |
-| [`super login --sso`](#authentication) | — | Sign in with [OIDC SSO](/docs/02-essentials/sso/) (Signet recommended) via the device-code flow |
+| [`super login --sso`](#authentication) | — | Sign in with [Signet OIDC SSO](/docs/02-essentials/sso/) (the only officially supported IdP) via the device-code flow |
 | [`super logout`](#authentication) | — | Clear saved credentials |
 | [`super token list\|create\|revoke`](#authentication) | — | Manage named API tokens (`su_…`, per-token role, optional expiry) |
 | [`super auth sso status\|enable\|secret\|test\|disable`](#authentication) | — | Configure OIDC SSO from the CLI |
@@ -132,7 +132,7 @@ Show the persisted event history for a program — **all** lifecycle events are 
 ```bash
 super events <name|id>                    # all recorded events
 super events <name|id> --limit 10         # last 10 events
-super events <name|id> --type process_fatal   # only fatal events
+super events <name|id> --event-type process_fatal   # only fatal events
 super events <name|id> --exit-code 1      # only runs that exited with code 1
 super events <name|id> --q "oom"          # free-text match on the message
 super events <name|id> --from 1735689600 --to 1735776000   # time window (Unix seconds)
@@ -144,7 +144,7 @@ super events <name|id> --stats            # retention statistics instead of the 
 | `--limit N` | int | all events | Show only the N most recent events |
 | `--from TS` | int | — | Inclusive start of the time window (Unix seconds) |
 | `--to TS` | int | — | Inclusive end of the time window (Unix seconds) |
-| `--type NAME` | string | — | Exact event type (e.g. `process_fatal`, `cron_exit`, `health_restart`) |
+| `--event-type NAME` | string | — | Exact event type (e.g. `process_fatal`, `cron_exit`, `health_restart`) |
 | `--exit-code N` | int | — | Exact exit code |
 | `--q TEXT` | string | — | Free-text match on the event message |
 | `--stats` | flag | — | Show counts by event type and the retained time range |
@@ -256,7 +256,7 @@ Every flag is optional — omitted flags keep the program's current value.
 | `--group <GROUP>` | string | keep | Group name for organization |
 | `--env <KEY=VAL>` / `-e` | string[] | keep | Replace environment variables |
 | `--env-file <PATH>` | path | keep | Env file path (`""` clears) |
-| `--autostart` | bool | keep | Auto-start on daemon start |
+| `--autostart <true\|false>` | bool | keep | Auto-start on daemon start |
 | `--retry-limit <N>` | int | keep | Auto-restart retry limit |
 | `--autorestart <POLICY>` | enum | keep | Auto-restart policy: `unexpected` / `true` / `false` |
 | `--exitcodes <N,N>` | int[] | keep | Comma-separated successful exit codes |
@@ -272,7 +272,7 @@ Every flag is optional — omitted flags keep the program's current value.
 | `--artifact-url <URL>` | string | keep | OTA download URL (triggers transactional update when checksum changes) |
 | `--artifact-sha256 <HEX>` | string | keep | Expected SHA256 digest of the downloaded bytes |
 | `--artifact-destination <PATH>` | path | keep | **Absolute path** where the binary lives (e.g. `/usr/local/bin/my-app`); required on first OTA setup, omit if unchanged |
-| `--artifact-extract` | bool | `false` | Unpack `.tar.gz` / `.tgz` / `.tar` / `.zip` before swap |
+| `--artifact-extract <true\|false>` | bool | `false` | Unpack `.tar.gz` / `.tgz` / `.tar` / `.zip` before swap |
 | `--artifact-restart-policy <POLICY>` | string | `immediate` | `immediate`, `manual`, `signal`, or `signal:<hup\|int\|term\|quit\|usr1\|usr2>`. **`signal*` requires the program to already have an enabled `health_check`.** |
 | `--artifact-download-timeout <SECS>` | int | `60` | Max seconds for this OTA HTTP download. `0` disables the overall transfer deadline (connect still times out at 10s). |
 | `--artifact-verify-timeout <SECS>` | int | `60` | Post-swap health window before auto-rollback. `0` disables. |
@@ -488,7 +488,7 @@ CLI auth talks to the same `/api/v1/auth/*` surface as the Dashboard. See [Authe
 
 ### Admin secret, named API tokens, OIDC SSO
 
-When [auth](/docs/02-essentials/authentication/#admin-secret) is active (non-empty `auth_secret` in `conf/super.toml`), `auth_secret` is the admin Bearer. superd also has **named API tokens** (`su_…`, per-token role, optional expiry) managed with `super token …`, and optional [OIDC SSO](/docs/02-essentials/sso/) (Signet recommended; any standards-compliant OIDC provider works) (`super login --sso`, `super auth sso …`). Detail: [Can OSS use `--token`?](/docs/02-essentials/authentication/#can-oss-use---token):
+When [auth](/docs/02-essentials/authentication/#admin-secret) is active (non-empty `auth_secret` in `conf/super.toml`), `auth_secret` is the admin Bearer. superd also has **named API tokens** (`su_…`, per-token role, optional expiry) managed with `super token …`, and optional [Signet OIDC SSO](/docs/02-essentials/sso/) (the only officially supported identity provider) (`super login --sso`, `super auth sso …`). Detail: [Can OSS use `--token`?](/docs/02-essentials/authentication/#can-oss-use---token):
 
 ```bash
 SECRET='your-auth-secret'   # same as auth_secret in toml
@@ -539,13 +539,17 @@ CLI-created tokens have `purpose = "automation"` (CLI/CI); create a `personal` t
 
 ```bash
 printf '%s' "$OIDC_CLIENT_SECRET" | super auth sso secret   # reads the secret from stdin
-super auth sso enable --issuer https://idp.example.com --client-id super \
+super auth sso enable --issuer https://sso.example.com --client-id super \
   --base-url https://super.example.com \
   --role-rule groups=super-admins:admin --role-rule email=ops@example.com:operator
 super auth sso test        # discovery + JWKS probe
 super auth sso status      # active gate + stored configuration (secret redacted)
 super auth sso disable     # fall back to the auth_secret gate
 ```
+
+The secret can also be piped straight into `enable` with `--secret-stdin`. Using a `groups=` role rule adds the `groups` scope automatically when it is missing — register the same scope on the Signet client. For the local Docker Signet, pass `--allow-insecure --issuer http://localhost:8443`.
+
+When SSO is unconfigured, `super auth sso status` prints a Signet link; `super login --sso` prints the Signet link when it starts the device-code flow. Signet is the officially supported provider — see [SSO (OIDC)](/docs/02-essentials/sso/).
 
 | Flag | Description |
 | :--- | :--- |
@@ -557,7 +561,7 @@ super auth sso disable     # fall back to the auth_secret gate
 | `enable --disabled` | Save the configuration but leave SSO disabled |
 | `enable --allow-insecure` | Allow a plain-HTTP issuer (loopback development only) |
 
-`super login --sso` signs the CLI in through the device-code flow instead of a static secret.
+`super login --sso` signs the CLI in through the device-code flow instead of a static secret; pass `--url <URL>` when the server is not the configured default. `super auth sso status` prints the stored provider settings (issuer, public URL, scopes, groups claim, token auth, role rules); `super auth sso test` reports issuer match, endpoints, end-session support, and client auth.
 
 Alternative via curl:
 

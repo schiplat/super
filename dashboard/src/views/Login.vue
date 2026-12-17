@@ -140,7 +140,7 @@ onMounted(async () => {
         <p class="mb-6 text-center text-sm text-muted-foreground">
           {{
             mode === 'sso'
-              ? 'Sign in with your identity provider'
+              ? 'Sign in with Signet'
               : 'Sign in to manage your services'
           }}
         </p>
@@ -162,10 +162,10 @@ onMounted(async () => {
             class="flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-3 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
           >
             <LogIn class="h-4 w-4" />
-            Sign in with SSO
+            Sign in with Signet
           </a>
           <p v-if="ssoEnabled" class="text-center text-[11px] text-muted-foreground">
-            You will be redirected to your provider and back.
+            You will be redirected to Signet and back.
           </p>
           <p v-if="error" class="text-center text-xs font-medium text-destructive">{{ error }}</p>
         </div>
@@ -194,7 +194,18 @@ onMounted(async () => {
         </div>
       </div>
       <div class="border-t border-border/40 py-4 text-center">
-        <p class="text-xs text-muted-foreground">Secured by Super</p>
+        <p v-if="mode === 'sso'" class="text-xs text-muted-foreground">
+          Identity by
+          <a
+            href="https://github.com/schiplat/signet"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="font-medium text-foreground/80 underline decoration-border underline-offset-2 transition-colors hover:text-foreground"
+            >Signet</a
+          >
+          · open source
+        </p>
+        <p v-else class="text-xs text-muted-foreground">Secured by Super</p>
       </div>
     </div>
   </div>

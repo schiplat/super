@@ -4,15 +4,15 @@ weight: 5
 description: "HTTP REST API endpoints and JSON schemas."
 ---
 
-Super exposes a RESTful API on port `9002` (default). All responses are in JSON format.
+Super exposes a RESTful API on port `9002` (default). Most endpoints return JSON; `/metrics` is Prometheus text, `/health` and `/ws` are non-REST, `GET /api/v1/branding/logo` returns raw image bytes, and the audit export is NDJSON.
 
 ## Authentication
 
-Loopback binds leave the API open by default. A non-empty `[server].auth_secret` activates authentication (Bearer = that string); `superd` also serves named API tokens (`su_…`, `GET/POST /api/v1/auth/tokens`) and optional [OIDC SSO](/docs/02-essentials/sso/) (Signet recommended; `/api/v1/auth/oidc/*`). Non-loopback TCP without any auth gate (no `auth_secret`, no SSO) refuses to start.
+Loopback binds leave the API open by default. A non-empty `[server].auth_secret` activates authentication (Bearer = that string); `superd` also serves named API tokens (`su_…`, `GET/POST /api/v1/auth/tokens`) and optional [Signet OIDC SSO](/docs/02-essentials/sso/) (the only officially supported IdP; `/api/v1/auth/oidc/*`). Non-loopback TCP without any auth gate (no `auth_secret`, no SSO) refuses to start.
 
 **One gate in every edition.** A valid `[license].key` does not change authentication — the same gate (`SSO > auth_secret > none`) serves OSS and licensed installs.
 
-**With auth on:** All API requests require `Authorization: Bearer <token>` (except `/health` and the docs whitelist: `/api/docs`, `/api/v1/openapi.json`, SPA `/` + `/assets`). **`/metrics` requires Bearer** when auth is on. Config `auth_secret` bootstraps tokens and stays usable until an Admin explicitly disables it. See [Authentication](/docs/02-essentials/authentication/).
+**With auth on:** API requests require `Authorization: Bearer <token>` unless they are in the auth-exempt set — `/health`, `/api/v1/auth/status`, `/api/docs`, `/api/v1/openapi.json`, SPA `/` + `/assets`, `GET /api/v1/branding/logo`, plus the SSO browser/device flows under `/api/v1/auth/oidc/*` while the SSO gate is active (the back-channel logout token is its own credential). **`/metrics` requires Bearer** when auth is on. Config `auth_secret` bootstraps tokens and stays usable until an Admin explicitly disables it. See [Authentication](/docs/02-essentials/authentication/).
 
 ## Health & docs
 
@@ -383,7 +383,7 @@ When [auth](/docs/02-essentials/authentication/#admin-secret) is active, these r
 *   **GET** `/api/v1/auth/status` — capability discovery (auth-exempt): `mode` (`none` | `secret` | `sso`), `auth_secret_disabled`, `has_admin_token`, `can_disable_auth_secret`, `auth_secret_login_allowed`, `token_management`, `secret_source` (`config` | `generated` | `placeholder`), `sso` (`enabled`, `available`, `login_path`)
 *   **GET** `/api/v1/auth/me` — caller identity: `{ token_id, name, role, credential }`, where `credential` is `secret` (static config secret), `token` (named API token), `sso` (SSO session), or `local` (open loopback gate)
 
-Without `auth_secret` and without SSO, these routes are **not** registered (**404**).
+Without `auth_secret` and without SSO, the routes are still mounted but the API is open to loopback with a local root identity: `GET /api/v1/auth/status` deliberately returns **404** so the shell detects the open gate, while the other routes remain callable locally.
 
 ### OIDC SSO routes
 

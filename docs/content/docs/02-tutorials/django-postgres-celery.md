@@ -469,7 +469,7 @@ super export > /srv/myapp/ops/current-stack.toml
 
 **Fatal worker / beat.** Point `CELERY_BROKER_URL` at a closed port in `.env`, restart the program, watch `retry_limit` → `Fatal` after repeated health failures. Fix `.env`, `super start worker` / `super start beat`.
 
-**Cron.** Wait for the clearsessions tick (or set `cron` near-term), then `super events clearsessions --type cron_exit`.
+**Cron.** Wait for the clearsessions tick (or set `cron` near-term), then `super events clearsessions --event-type cron_exit`.
 
 ---
 

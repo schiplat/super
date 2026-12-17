@@ -21,5 +21,5 @@ As your infrastructure grows — shared hosts, public binds, regulated environme
 
 Related Essentials (always available):
 
-*   [**Authentication**](/docs/02-essentials/authentication/) — `auth_secret`, named API tokens (`su_…`), [OIDC SSO](/docs/02-essentials/sso/) (Signet recommended).
+*   [**Authentication**](/docs/02-essentials/authentication/) — `auth_secret`, named API tokens (`su_…`), [Signet OIDC SSO](/docs/02-essentials/sso/) (the only officially supported IdP).
 *   [**Dashboard**](/docs/02-essentials/web-ui/) — embedded shell; its **Notifications** page appears when the `notify` plugin is loaded.
