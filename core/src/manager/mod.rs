@@ -255,7 +255,11 @@ impl Manager {
             .map(|p| p.to_string_lossy().to_string());
 
         // Expose the daemon event pipeline to plugins (plugin→host `emit_event`).
-        crate::plugin::host_emit::install(extension.clone(), config.event_hooks.clone());
+        crate::plugin::host_emit::install(
+            extension.clone(),
+            config.event_hooks.clone(),
+            event_tx.clone(),
+        );
 
         let registry = ProcessRegistry::new(initial_programs, initial_stopped);
         let controller = LifecycleController::new(
