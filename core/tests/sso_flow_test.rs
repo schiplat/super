@@ -1086,14 +1086,16 @@ async fn api_tokens_honour_expiry() {
         .unwrap();
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
 
-    // A future date is accepted and reported back in the list.
+    // A future date is accepted and reported back in the list. Capture the
+    // value once so a second-boundary tick mid-test cannot skew the assertion.
+    let expires_at = now() + 3600;
     let response = app
         .clone()
         .oneshot(json_request(
             "POST",
             "/api/v1/auth/tokens",
             Some("oss-secret"),
-            json!({ "name": "shortlived", "role": "viewer", "expires_at": now() + 3600 }),
+            json!({ "name": "shortlived", "role": "viewer", "expires_at": expires_at }),
         ))
         .await
         .unwrap();
@@ -1106,7 +1108,7 @@ async fn api_tokens_honour_expiry() {
         .await
         .unwrap();
     let list = json_body(response).await;
-    assert_eq!(list[0]["expires_at"], now() + 3600);
+    assert_eq!(list[0]["expires_at"], expires_at);
 
     // Still valid: authenticates.
     let response = app
