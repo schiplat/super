@@ -356,7 +356,20 @@ async function saveForm() {
   form.value.config.url = form.value.config.url.trim();
   saving.value = true;
   try {
-    await apiClient.put('/api/v1/system/notify/channel', form.value);
+    if (modalMode.value === 'create') {
+      // A new channel carries a fresh UUID that is not yet in the stored
+      // config; PUT /notify/channel only updates an existing id and would
+      // return 400 "channel not found". Persist the whole config instead,
+      // mirroring the delete path so rules and delivery settings are kept.
+      await apiClient.put('/api/v1/system/notify', {
+        channels: [...config.value.channels, form.value],
+        inhibition_rules: config.value.inhibition_rules || [],
+        ...(config.value.delivery_keep_days != null ? { delivery_keep_days: config.value.delivery_keep_days } : {}),
+        ...(config.value.delivery_db != null ? { delivery_db: config.value.delivery_db } : {}),
+      });
+    } else {
+      await apiClient.put('/api/v1/system/notify/channel', form.value);
+    }
     modalOpen.value = false;
     await fetchConfig(false);
     await alertDialog(`Channel "${form.value.name}" saved!`, { title: 'Saved' });
