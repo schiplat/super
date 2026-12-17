@@ -2341,7 +2341,7 @@ impl Manager {
             .map(|c| (c.stdout_logfile.clone(), c.stderr_logfile.clone()));
 
         let mut recovery: Option<(u32, u64)> = None;
-        let mut reporting_start_time: Option<u64> = None;
+        let reporting_start_time: u64;
         {
             let Some(states) = self.registry.get_running_all_mut(&id) else {
                 return;
@@ -2352,7 +2352,7 @@ impl Manager {
             let Some(state) = states.iter_mut().find(|s| s.pid == pid) else {
                 return;
             };
-            reporting_start_time = Some(state.start_time);
+            reporting_start_time = state.start_time;
             // Ignore health updates while stopping
             // Prevents Stop -> Stopping -> (health race) -> Healthy
             if state.stopping {
@@ -2460,9 +2460,7 @@ impl Manager {
                         .and_then(|c| c.health_check.as_ref())
                         .is_some_and(|h| h.is_enabled());
                     let startsecs = cfg.map(|c| c.startsecs).unwrap_or(10);
-                    let start_time = reporting_start_time
-                        .or_else(|| self.registry.get_running(&id).map(|s| s.start_time))
-                        .unwrap_or(0);
+                    let start_time = reporting_start_time;
                     (has_probe, startsecs, start_time)
                 };
                 let uptime = (chrono::Utc::now().timestamp() as u64).saturating_sub(start_time);
