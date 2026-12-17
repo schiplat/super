@@ -9,6 +9,7 @@ import {
 } from 'reka-ui'
 import { computed } from 'vue'
 import { cn } from '@/lib/utils'
+import { useDialogLayer } from '@/lib/dialog-layer'
 
 /**
  * shadcn-style dialog backed by reka-ui primitives. Public API unchanged
@@ -17,6 +18,8 @@ import { cn } from '@/lib/utils'
  * scroll locking on top of the previous hand-written version.
  */
 const open = defineModel<boolean>('open', { required: true })
+
+const { overlayZ, contentZ } = useDialogLayer(open)
 
 const props = withDefaults(
   defineProps<{
@@ -42,15 +45,17 @@ const panelSizeClass = computed(() => {
   <DialogRoot v-model:open="open">
     <DialogPortal>
       <DialogOverlay
-        class="fixed inset-0 z-[200] bg-foreground/25 backdrop-blur-[2px]"
+        class="fixed inset-0 bg-foreground/25 backdrop-blur-[2px]"
+        :style="{ zIndex: overlayZ }"
       />
       <DialogContent
         :class="
           cn(
-            'fixed left-1/2 top-1/2 z-[200] flex w-full -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl bg-card shadow-[0_24px_64px_rgba(28,25,23,0.18)] focus:outline-hidden',
+            'fixed left-1/2 top-1/2 flex w-full -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl bg-card shadow-[0_24px_64px_rgba(28,25,23,0.18)] focus:outline-hidden',
             panelSizeClass,
           )
         "
+        :style="{ zIndex: contentZ }"
         :aria-describedby="undefined"
       >
         <div class="flex items-start justify-between gap-4 px-5 pb-2 pt-5">
