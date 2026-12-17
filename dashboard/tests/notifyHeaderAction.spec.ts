@@ -102,4 +102,33 @@ describe('notify header action', () => {
     await flushPromises()
     expect(document.body.querySelector('#wh-advanced-panel')).not.toBeNull()
   })
+
+  it('offers a generic default template and a docs link for variables', async () => {
+    const { wrapper } = await mountAt('/settings/notify/webhooks')
+    headerButton(wrapper)!.trigger('click')
+    await flushPromises()
+    const toggle = document.body.querySelector(
+      'button[aria-controls="wh-advanced-panel"]',
+    ) as HTMLButtonElement
+    toggle.click()
+    await flushPromises()
+
+    const docsLink = document.body.querySelector(
+      '#wh-advanced-panel a[href*="event-notifications/#template-variables"]',
+    ) as HTMLAnchorElement | null
+    expect(docsLink).toBeTruthy()
+
+    const textarea = document.body.querySelector('#wh-template') as HTMLTextAreaElement
+    expect(textarea.placeholder).toContain('"event": "{{ type }}"')
+    expect(textarea.value).toBe('')
+
+    const insert = Array.from(document.body.querySelectorAll('button')).find((b) =>
+      /Insert default template/.test(b.textContent ?? ''),
+    ) as HTMLButtonElement
+    expect(insert).toBeTruthy()
+    insert.click()
+    await flushPromises()
+    expect(textarea.value).toContain('"event": "{{ type }}"')
+    expect(textarea.value).toContain('{{ json_quote payload }}')
+  })
 })

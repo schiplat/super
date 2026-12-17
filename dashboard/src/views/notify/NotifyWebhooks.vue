@@ -26,6 +26,23 @@ const counts = inject<NotifyCounts | null>('notifyCounts', null);
 const EVENT_OPTIONS = TRIGGER_OPTIONS.filter(t => t.value !== '*');
 
 const templateHint = '{{ json_quote rendered_markdown }}';
+const payloadHint = '{{ json_quote payload }}';
+const TEMPLATE_DOCS_URL =
+  'https://super.docs.sconts.com/docs/05-advanced-management/event-notifications/#template-variables';
+
+/**
+ * Generic starter body for custom webhook receivers: valid JSON that forwards
+ * the event type, pre-rendered text and the raw payload. Mirrors the example
+ * in the public docs (event-notifications → Custom templates).
+ */
+const DEFAULT_WEBHOOK_TEMPLATE = `{
+  "event": "{{ type }}",
+  "summary": {{ json_quote rendered_summary }},
+  "message": {{ json_quote rendered_markdown }},
+  "host": "{{ system_hostname }}",
+  "version": "{{ system_version }}",
+  "data": {{ json_quote payload }}
+}`;
 
 const DEFAULT_COOLDOWN_SECS = 60;
 const DEFAULT_WINDOW_SECS = 30;
@@ -132,6 +149,10 @@ const templateDraft = computed({
     form.value.template = value.trim() ? value : null;
   },
 });
+
+function insertDefaultTemplate() {
+  templateDraft.value = DEFAULT_WEBHOOK_TEMPLATE;
+}
 
 function syncCounts() {
   if (!counts) return;
@@ -741,27 +762,50 @@ async function removeChannel(ch: ChannelConfig) {
             />
           </button>
           <div v-if="advancedOpen" id="wh-advanced-panel" class="space-y-1.5 border-t border-border/40 px-3 py-3">
-            <label for="wh-template" class="flex items-center gap-1.5 text-xs text-muted-foreground">
-              Custom template
-              <span class="text-[11px] text-muted-foreground/60">Handlebars · optional</span>
-            </label>
+            <div class="flex items-center justify-between gap-2">
+              <label for="wh-template" class="flex items-center gap-1.5 text-xs text-muted-foreground">
+                Custom template
+                <span class="text-[11px] text-muted-foreground/60">Handlebars · optional</span>
+              </label>
+              <a
+                :href="TEMPLATE_DOCS_URL"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline"
+              >
+                Template variables
+                <ExternalLink class="w-3 h-3" />
+              </a>
+            </div>
             <textarea
               id="wh-template"
               v-model="templateDraft"
-              rows="5"
+              rows="8"
               spellcheck="false"
-              placeholder="Leave empty to use the platform preset / default envelope"
-              class="field-control min-h-[112px] w-full resize-y !text-xs font-mono leading-relaxed"
+              :placeholder="DEFAULT_WEBHOOK_TEMPLATE"
+              class="field-control min-h-[160px] w-full resize-y !text-xs font-mono leading-relaxed"
             />
-            <p class="text-[11px] leading-relaxed text-muted-foreground/75">
-              Overrides the request body for this channel. Available variables:
-              <code class="font-mono">payload</code>,
-              <code class="font-mono">rendered_markdown</code>,
-              <code class="font-mono">rendered_summary</code>,
-              <code class="font-mono">system_hostname</code>,
-              <code class="font-mono">system_version</code>;
-              use <code class="font-mono">{{ templateHint }}</code> inside JSON strings.
-            </p>
+            <div class="flex flex-wrap items-start justify-between gap-2">
+              <p class="text-[11px] leading-relaxed text-muted-foreground/75">
+                Overrides the request body for this channel; leave empty to use the platform preset or
+                default envelope. Available variables:
+                <code class="font-mono">type</code>,
+                <code class="font-mono">payload</code>,
+                <code class="font-mono">rendered_markdown</code>,
+                <code class="font-mono">rendered_summary</code>,
+                <code class="font-mono">system_hostname</code>,
+                <code class="font-mono">system_version</code>.
+                Use <code class="font-mono">{{ templateHint }}</code> for JSON strings and
+                <code class="font-mono">{{ payloadHint }}</code> for the raw event payload.
+              </p>
+              <button
+                type="button"
+                class="shrink-0 rounded-lg border border-border px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                @click="insertDefaultTemplate"
+              >
+                Insert default template
+              </button>
+            </div>
           </div>
         </section>
 

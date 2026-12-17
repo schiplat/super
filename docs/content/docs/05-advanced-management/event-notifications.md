@@ -313,6 +313,21 @@ def verify(secret: str, body: bytes, header: str) -> bool:
 
 For advanced use cases, override the default payload with a Handlebars template (`conf/notify.toml`, or the **Advanced → Custom template** field in the dashboard Webhook dialog). The template is compiled and validated on save, so syntax errors return `400` instead of failing at delivery time.
 
+The dashboard dialog shows this generic starter template as a placeholder and offers **Insert default template** to fill it in — it produces a valid JSON body that forwards the event type, pre-rendered text, host/version, and the raw payload:
+
+```handlebars
+{
+  "event": "{{ type }}",
+  "summary": {{ json_quote rendered_summary }},
+  "message": {{ json_quote rendered_markdown }},
+  "host": "{{ system_hostname }}",
+  "version": "{{ system_version }}",
+  "data": {{ json_quote payload }}
+}
+```
+
+A minimal channel using a hand-written template:
+
 ```toml
 # notify.toml
 [[channels]]
@@ -336,43 +351,54 @@ url = "https://api.example.com/alerts"
 
 ### Template variables
 
+The template context exposes the event type, the event payload, system metadata, and pre-rendered text:
+
 | Variable | Type | Description |
 |----------|------|-------------|
+| `type` | string | Event type id: `process_fatal`, `process_backoff`, `process_started`, `process_recovered`, `health_restart`, `system_startup`, `system_shutdown`, `memory_pressure`, `memory_oom_kill`, `audit_alert` |
+| `payload` | object | Event-specific payload — fields vary by event type, see the table below |
 | `system_hostname` | string | Hostname where `superd` is running (`SUPER_HOSTNAME` override supported) |
-| `system_version` | string | Plugin version |
+| `system_version` | string | Version of the running Super build |
 | `rendered_summary` | string | One-line plain-text summary |
-| `rendered_markdown` | string | Pre-rendered markdown with event details and log tail |
-| `payload` | object | Raw event payload (fields vary by event type) |
+| `rendered_markdown` | string | Pre-rendered markdown with event details and the log tail (when **Attach log tail** is enabled) |
 
 **Event-specific `payload` fields:**
 
 | Event | Fields |
 |-------|--------|
-| `process_fatal` | `program_id`, `program_name`, `pid`, `uptime_secs`, `exit_code`, `signal`, `msg`, `log_tail` |
-| `process_backoff` | `program_id`, `program_name`, `pid`, `uptime_secs`, `exit_code`, `signal`, `retry_count` |
-| `process_recovered` | `program_id`, `program_name`, `pid`, `uptime_sec` |
-| `health_restart` | `program_id`, `program_name`, `pid`, `uptime_secs`, `retry_count`, `msg` |
+| `process_fatal` | `program_id`, `program_name`, `pid`\*, `uptime_secs`, `exit_code`, `signal`\*, `msg`, `log_tail` |
+| `process_backoff` | `program_id`, `program_name`, `pid`\*, `uptime_secs`, `exit_code`, `signal`\*, `retry_count` |
+| `process_recovered` | `program_id`, `program_name`, `pid`\*, `uptime_sec` |
+| `health_restart` | `program_id`, `program_name`, `pid`\*, `uptime_secs`, `retry_count`, `msg` |
 | `process_started` | `program_id`, `program_name`, `pid` |
 | `system_startup` | `hostname` |
 | `system_shutdown` | *(none)* |
-| `memory_pressure` | `program_id`, `program_name`, `pid`, `usage_bytes`, `limit_bytes`, `warn_bytes` |
-| `memory_oom_kill` | `program_id`, `program_name`, `pid`, `usage_bytes`, `limit_bytes`, `anon_bytes` |
+| `memory_pressure` | `program_id`, `program_name`, `pid`\*, `usage_bytes`, `limit_bytes`, `warn_bytes` |
+| `memory_oom_kill` | `program_id`, `program_name`, `pid`\*, `anon_bytes`, `limit_bytes`, `usage_bytes` |
 | `audit_alert` | `rule`, `severity`, `summary`, `detail` |
+
+\* Omitted from the JSON when unset. `exit_code` and `log_tail` may be `null`.
 
 > [!WARNING]
 > `payload.signal` is the terminating signal — `9` (SIGKILL) with `exit_code: null` usually means a kernel/cgroup **OOM kill** when [resource limits](/docs/05-advanced-management/resource-isolation) are enforced. With the `isolation` plugin, a dedicated `memory_oom_kill` event fires alongside for exact confirmation.
 
 ### `json_quote` helper
 
-When embedding rendered text inside JSON strings, use `{{ json_quote ... }}` to escape special characters (newlines, quotes, backslashes) so the output remains valid JSON:
+When embedding values inside a JSON body, use `{{ json_quote ... }}`: it serializes the value with JSON escaping (quotes, newlines, backslashes), so the output stays valid JSON.
+
+- **Strings** — `{{ json_quote rendered_markdown }}` renders a quoted, escaped JSON string (including the surrounding quotes).
+- **Objects** — `{{ json_quote payload }}` renders the raw event payload as a JSON object.
 
 ```handlebars
 {
-  "text": {{ json_quote rendered_markdown }}
+  "event": "{{ type }}",
+  "text": {{ json_quote rendered_markdown }},
+  "data": {{ json_quote payload }}
 }
 ```
 
-Without `json_quote`, raw markdown would break JSON syntax.
+> [!NOTE]
+> Handlebars HTML escaping is disabled for webhook templates, so `{{ payload.program_name }}` inside a quoted string is inserted as-is. Do **not** write `{{ payload }}` or `{{ rendered_markdown }}` without `json_quote` — objects render as `[object]` and raw text breaks JSON syntax. Standard Handlebars block helpers (`{{#if payload.program_name}}`, `{{#each ...}}`) are available for conditional or repeated fields.
 
 ### Template priority
 
