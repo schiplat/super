@@ -840,6 +840,35 @@ html.dark .contact-status.err {
   margin-top: 1.25rem;
 }
 
+.home-premium-included {
+  margin-top: 0.625rem;
+  font-size: 0.8125rem;
+  line-height: 1.55;
+  color: var(--hp-text-secondary);
+}
+.home-premium-included code {
+  font-size: 0.9em;
+  background: var(--hp-subtle);
+  padding: 0.05em 0.3em;
+  border-radius: 3px;
+  border: 1px solid var(--hp-border);
+}
+.home-premium-included a {
+  color: #667eea !important;
+  font-weight: 500;
+  text-decoration: none !important;
+}
+.home-premium-included a:hover {
+  color: #764ba2 !important;
+  text-decoration: underline !important;
+}
+html.dark .home-premium-included a {
+  color: #818cf8 !important;
+}
+html.dark .home-premium-included a:hover {
+  color: #a78bfa !important;
+}
+
 .home-wrapper p { margin: 0; }
 
 /* ============================================================

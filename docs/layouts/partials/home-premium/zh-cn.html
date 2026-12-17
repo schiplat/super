@@ -8,6 +8,7 @@
       <a class="home-premium-cta" href="/go/pro/">获取 Super Pro</a>
     </div>
     <p class="home-section-lead">所有人使用同一个 <code>superd</code> 二进制。认证、RBAC、SSO、操作审计日志与内嵌 Dashboard 均<strong>内置</strong>；可选能力以签名<strong>插件</strong>形式交付 — 将供应商提供的 <code>[license].key</code> 写入 <code>conf/super.toml</code>，并把授权库文件放入 <code>$SUPER_ROOT/plugins/</code>。运行时仅加载密钥中列出的模块。</p>
+    <p class="home-premium-included"><code>superd</code> 内置，无需 License：<a href="/docs/02-essentials/authentication">认证</a> · <a href="/docs/05-advanced-management/access-control">访问控制（RBAC）</a> · <a href="/docs/05-advanced-management/operation-audit">操作审计</a> · <a href="/docs/02-essentials/web-ui">内嵌 Dashboard</a>。</p>
   </div>
   <div class="home-plugin-flow" aria-label="授权部署三步">
     <div class="home-plugin-flow-step">
@@ -35,23 +36,6 @@
     </div>
   </div>
   <div class="home-plugin-grid">
-    <div class="home-plugin-card">
-      <div class="home-plugin-card-head">
-        <h3>内置核心</h3>
-        <span class="home-plugin-file">superd</span>
-      </div>
-      <ul class="home-plugin-caps">
-        <li>认证 — 管理员密钥、命名 API Token（<code>su_…</code>）、OIDC SSO（推荐 Signet）</li>
-        <li>RBAC 角色 — admin、operator、viewer</li>
-        <li>操作审计日志 — <code>logs/audit.log</code></li>
-        <li>内嵌 Dashboard — 加载 <code>notify</code> 时显示通知页面</li>
-      </ul>
-      <div class="home-plugin-links">
-        <a href="/docs/02-essentials/authentication">认证</a>
-        <a href="/docs/05-advanced-management/access-control">访问控制</a>
-        <a href="/docs/05-advanced-management/operation-audit">审计</a>
-      </div>
-    </div>
     <div class="home-plugin-card">
       <div class="home-plugin-card-head">
         <h3>事件通知</h3>

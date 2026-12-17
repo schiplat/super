@@ -8,6 +8,7 @@
       <a class="home-premium-cta" href="/go/pro/">Get Super Pro</a>
     </div>
     <p class="home-section-lead">すべての環境で同じ <code>superd</code> バイナリ。認証・RBAC・SSO・操作監査ログ・組み込みダッシュボードは<strong>コアに内蔵</strong>されています。追加機能は署名付き<strong>プラグイン</strong>として提供されます — <code>conf/super.toml</code> に <code>[license].key</code> を追加し、認可されたライブラリを <code>$SUPER_ROOT/plugins/</code> に配置してください。実行時に読み込まれるのは鍵に記載されたモジュールのみです。</p>
+    <p class="home-premium-included"><code>superd</code> に内蔵、ライセンス不要：<a href="/docs/02-essentials/authentication">認証</a> · <a href="/docs/05-advanced-management/access-control">アクセス制御（RBAC）</a> · <a href="/docs/05-advanced-management/operation-audit">操作監査</a> · <a href="/docs/02-essentials/web-ui">組み込みダッシュボード</a>。</p>
   </div>
   <div class="home-plugin-flow" aria-label="ライセンス導入の 3 ステップ">
     <div class="home-plugin-flow-step">
@@ -35,23 +36,6 @@
     </div>
   </div>
   <div class="home-plugin-grid">
-    <div class="home-plugin-card">
-      <div class="home-plugin-card-head">
-        <h3>コア内蔵</h3>
-        <span class="home-plugin-file">superd</span>
-      </div>
-      <ul class="home-plugin-caps">
-        <li>認証 — 管理シークレット、API トークン（<code>su_…</code>）、OIDC SSO（Signet 推奨）</li>
-        <li>RBAC — admin / operator / viewer</li>
-        <li>操作監査ログ — <code>logs/audit.log</code></li>
-        <li>組み込みダッシュボード — <code>notify</code> ロード時に通知ページを表示</li>
-      </ul>
-      <div class="home-plugin-links">
-        <a href="/docs/02-essentials/authentication">認証</a>
-        <a href="/docs/05-advanced-management/access-control">アクセス制御</a>
-        <a href="/docs/05-advanced-management/operation-audit">監査</a>
-      </div>
-    </div>
     <div class="home-plugin-card">
       <div class="home-plugin-card-head">
         <h3>イベント通知</h3>

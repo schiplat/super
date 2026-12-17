@@ -8,6 +8,7 @@
       <a class="home-premium-cta" href="/go/pro/">Get Super Pro</a>
     </div>
     <p class="home-section-lead">One <code>superd</code> binary for everyone. Authentication, RBAC, SSO, the operation audit log, and the embedded dashboard are <strong>built in</strong>. Optional capabilities ship as signed <strong>plugins</strong> — add a vendor-supplied <code>[license].key</code> to <code>conf/super.toml</code>, then place authorized libraries under <code>$SUPER_ROOT/plugins/</code>. Only modules named in the key are loaded at runtime.</p>
+    <p class="home-premium-included">Built into <code>superd</code>, no license required: <a href="/docs/02-essentials/authentication">Authentication</a> · <a href="/docs/05-advanced-management/access-control">Access control (RBAC)</a> · <a href="/docs/05-advanced-management/operation-audit">Operation audit</a> · <a href="/docs/02-essentials/web-ui">Embedded Dashboard</a>.</p>
   </div>
   <div class="home-plugin-flow" aria-label="Licensed deployment in three steps">
     <div class="home-plugin-flow-step">
@@ -35,23 +36,6 @@
     </div>
   </div>
   <div class="home-plugin-grid">
-    <div class="home-plugin-card">
-      <div class="home-plugin-card-head">
-        <h3>Built-in core</h3>
-        <span class="home-plugin-file">superd</span>
-      </div>
-      <ul class="home-plugin-caps">
-        <li>Auth — admin secret, named API tokens (<code>su_…</code>), OIDC SSO (Signet recommended)</li>
-        <li>RBAC roles — admin, operator, viewer</li>
-        <li>Operation audit log — <code>logs/audit.log</code></li>
-        <li>Embedded Dashboard — including Notify pages when <code>notify</code> is loaded</li>
-      </ul>
-      <div class="home-plugin-links">
-        <a href="/docs/02-essentials/authentication">Authentication</a>
-        <a href="/docs/05-advanced-management/access-control">Access control</a>
-        <a href="/docs/05-advanced-management/operation-audit">Audit</a>
-      </div>
-    </div>
     <div class="home-plugin-card">
       <div class="home-plugin-card-head">
         <h3>Event Notifications</h3>
