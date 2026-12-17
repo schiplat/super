@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [Unreleased]
+## [1.10.0] - 2026-12-17
 
 ### Added
 
@@ -62,6 +62,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Patched transitive Rust dependencies flagged by RustSec: `curve25519-dalek`, `serde_json`, `url`, `tokio`, `rustix`, and Manager's `lettre`. The throwaway SSO/OIDC RSA test fixture is now tracked so `cargo test --workspace` works on a clean clone; Manager's `ed25519-dalek` moved to 3.0.
+- Patched dashboard runtime npm dependencies (`dompurify` / `monaco-editor`) and Manager UI build dependencies (`vite`). Remaining npm advisories are test-only and require a breaking `@vue/test-utils` downgrade.
+- Fixed the Pro CI script's benchmark path after the workspace moved to `tools/benchmark`.
 - Pre-handler authentication failures and denials (`auth.failed`, `auth.denied`, `auth.throttled`, `auth.unavailable`) are now written as critical audit records (wait for queue space and are fsynced), matching the documented guarantee for `auth.*`.
 - `super doctor` also audits the permissions of the audit directory, `audit.jsonl*` / `audit.log*` segments, and `[audit].hmac_key_file`.
 - Credential-bearing files (snapshot temp file, CLI config, SQLite sidecars) are created owner-only instead of tightened after writing.

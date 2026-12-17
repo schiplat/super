@@ -34,6 +34,8 @@ data.json
 !.env.example
 *.key
 *.pem
+# Throwaway RSA private key committed only for OIDC integration tests.
+!core/tests/fixtures/test_rsa.pem
 # Ed25519 root public key only (safe to commit; required for offline OSS builds).
 !common/keys/*.public.key
 

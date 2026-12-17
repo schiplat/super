@@ -25,7 +25,7 @@ Other ordinary `GET` reads are not operations and are not logged.
 The authoritative stream is **`$SUPER_ROOT/logs/audit.jsonl`** (or `[audit].dir` / `[storage].log_dir`): one JSON object per line, schema 1.
 
 ```json
-{"schema":1,"ts":"2026-12-16T10:05:23.412+08:00","event":"http.request","outcome":"success","seq":42,"prev_hash":"…","hash":"…","actor":{"id":"…","name":"ci-bot","role":"Operator","credential":"token"},"ip":"192.168.1.50","ua":"super-cli/1.9.4","request_id":"9f1c…","method":"POST","path":"/api/v1/programs/api-server/restart","status":200,"detail":"…"}
+{"schema":1,"ts":"2026-12-16T10:05:23.412+08:00","event":"http.request","outcome":"success","seq":42,"prev_hash":"…","hash":"…","actor":{"id":"…","name":"ci-bot","role":"Operator","credential":"token"},"ip":"192.168.1.50","ua":"super-cli/1.10.0","request_id":"9f1c…","method":"POST","path":"/api/v1/programs/api-server/restart","status":200,"detail":"…"}
 ```
 
 | Field | Description |
