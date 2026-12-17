@@ -284,6 +284,50 @@ async fn removing_dependency_updates_waiting_dependent() {
     );
 }
 
+/// Waiting on a dependency that exists but is not ready (held-stopped or not
+/// healthy) must surface the reason in `last_error` — not only in logs — and
+/// clear it once the dependency comes up and the dependent starts.
+#[tokio::test]
+async fn waiting_on_stopped_dependency_surfaces_reason() {
+    let (handle, _tmp) = setup_manager().await;
+
+    let dep_id = create_sleep(&handle, "dep-held", vec![]).await;
+    let app_id = create_sleep(&handle, "app-waits", vec!["dep-held".to_string()]).await;
+
+    // Bring everything up once, then hold-stop the dependency so it is not
+    // auto-started behind the operator's back.
+    handle.start_program(app_id).await.expect("start app");
+    wait_running_or_healthy(&handle, dep_id).await;
+    wait_running_or_healthy(&handle, app_id).await;
+    handle.stop_program(app_id, true).await.expect("stop app");
+    handle.stop_program(dep_id, true).await.expect("stop dep");
+    wait_state_is(&handle, dep_id, ProcessStatus::Stopped).await;
+
+    // Starting the dependent now must park it in WAITING with a visible reason.
+    handle
+        .start_program(app_id)
+        .await
+        .expect("start returns Ok while WAITING");
+    wait_state_is(&handle, app_id, ProcessStatus::Waiting).await;
+    let info = handle.get_program(app_id).await.expect("get app");
+    let last_error = info
+        .last_error
+        .expect("last_error must explain why the program is waiting");
+    assert!(
+        last_error.contains("Waiting for dependencies")
+            && last_error.contains("dep-held")
+            && last_error.contains("Not Running"),
+        "{last_error}"
+    );
+
+    // Starting the dependency recovers the dependent and clears the reason.
+    handle.start_program(dep_id).await.expect("start dep");
+    wait_running_or_healthy(&handle, dep_id).await;
+    wait_running_or_healthy(&handle, app_id).await;
+    let info = handle.get_program(app_id).await.expect("get app");
+    assert!(info.last_error.is_none(), "{:?}", info.last_error);
+}
+
 async fn wait_state_is(handle: &ManagerHandle, id: Uuid, want: ProcessStatus) {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     loop {

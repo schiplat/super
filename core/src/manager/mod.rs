@@ -1985,6 +1985,10 @@ impl Manager {
                             code, exited_uptime
                         ),
                     );
+                    let err_msg = format!(
+                        "Cron job failed with exit code {:?} after {}s",
+                        code, exited_uptime
+                    );
                     let event = common::SystemEvent::ProcessFatal {
                         program_id: id,
                         program_name: program_name.clone(),
@@ -1997,6 +2001,23 @@ impl Manager {
                     };
                     self.emit_event(event);
                     if siblings == 0 {
+                        // Mark the program Fatal in the registry (not just over
+                        // the WebSocket) so status queries agree with the
+                        // failure, and persist a `process_fatal` history row.
+                        // The next cron tick's spawn_program clears both.
+                        self.registry.crashed.insert(id);
+                        self.registry.startup_errors.insert(id, err_msg.clone());
+                        self.record_event(
+                            id,
+                            &program_name,
+                            "process_fatal",
+                            code,
+                            signal,
+                            None,
+                            None,
+                            err_msg,
+                        );
+                        self.registry.mark_dirty();
                         let _ = self.log_tx.send(WsMessage::StatusChange {
                             id,
                             status: ProcessStatus::Fatal,

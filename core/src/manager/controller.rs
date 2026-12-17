@@ -107,6 +107,8 @@ impl LifecycleController {
         if !config.depends_on.is_empty() {
             let mut all_ready = true;
             let mut missing_deps = Vec::new();
+            // Dangling references get a more specific config-error message.
+            let mut dangling_msgs = Vec::new();
             // Dependencies that exist, are idle, and opted into auto-start.
             let mut auto_start_deps = Vec::new();
 
@@ -156,12 +158,20 @@ impl LifecycleController {
                             "Dependency '{dep_name}' not found (config error) — staying WAITING until the service is created"
                         );
                         tracing::warn!("Program {}: {msg}", config.name);
-                        registry.startup_errors.insert(id, msg);
+                        dangling_msgs.push(msg);
                     }
                 }
             }
 
             if !all_ready {
+                // Surface WHY the program is WAITING in `last_error` (shown in
+                // the UI and `super status`) instead of only logging it.
+                let wait_msg = if dangling_msgs.is_empty() {
+                    format!("Waiting for dependencies: {}", missing_deps.join(", "))
+                } else {
+                    dangling_msgs.join("; ")
+                };
+                registry.startup_errors.insert(id, wait_msg);
                 tracing::info!(
                     "Program {} is WAITING. Dependencies not ready: {:?}",
                     config.name,
@@ -940,6 +950,7 @@ impl LifecycleController {
 
         // Case 3: Waiting on dependencies
         if registry.waiting.remove(&id) {
+            registry.startup_errors.remove(&id);
             tracing::info!(
                 "Program {} removed from waiting queue by user stop request.",
                 id
