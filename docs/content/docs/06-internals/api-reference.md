@@ -414,6 +414,25 @@ Admin-only access to the hash-chained audit stream; Viewer/Operator receive `403
 Query parameters (query and export): `from` / `to` (unix seconds), `event` (exact or `prefix*`, e.g. `auth.*`), `outcome`, `actor` (name substring or exact actor id), `q` (case-insensitive substring of the record), `limit` (query default 100, max 500; export default 50,000, max 200,000), `offset` (query only).
 
 
+### Runtime settings (Admin)
+
+Admin-only (`Viewer`/`Operator` receive `403`, recorded as `auth.denied`). Core fields only — notify plugin settings are served by the plugin under `/api/v1/system/notify*` and never appear here. `GET` is treated as a sensitive read (audited); `PUT` writes a `settings.updated` audit record.
+
+*   **GET** `/api/v1/settings` — `{ version, config_file, store_file, settings: [...], read_only: [...] }`
+*   **PUT** `/api/v1/settings` — body `{ "values": { "<key>": <value | null> } }`; `null` removes a persisted override. Returns the updated snapshot (same shape as `GET`). Validation errors answer `400`; unknown keys answer `400`.
+
+Each entry in `settings` carries `key`, `section`, `field`, `value`, `default`, `source` (`override` | `file` | `default`), `apply` (`immediate` | `next_operation` | `next_process`), `label`, `description`, and optional `min` / `max` / `allowed_values`. `read_only` entries (`key`, `value`, `note`) show file-managed settings with secrets masked. Full key list and defaults: [Config Reference — Runtime settings](/docs/06-internals/config-reference/#runtime-settings-web-managed).
+
+```json
+{
+  "values": {
+    "logging.log_level": "debug",
+    "audit.retention_days": 90,
+    "server.auth_max_failures": null
+  }
+}
+```
+
 ## System Configuration (licensed plugins 💎)
 
 > [!NOTE]

@@ -82,6 +82,13 @@ events_keep_days = 30               # prune events older than 30 days; 0 = keep 
 - `data_file` is the program snapshot persisted at runtime — see [Snapshot persistence & restore](/docs/04-production-scenarios/delivery/snapshot-and-restore).
 - Relative paths resolve under `SUPER_ROOT`. Full key reference: [Config reference — `[storage]`](/docs/06-internals/config-reference/#storage).
 
+## Runtime Settings (Web-managed)
+
+A whitelist of runtime-safe fields (`logging.log_level`, `[audit]` retention/size/alert thresholds, `[server]` auth throttle and flapping thresholds, `[storage].events_keep_days`, and `[child_logging]`) can be changed from **Settings → General** in the Dashboard (Admin only) or via `GET`/`PUT /api/v1/settings` without editing `conf/super.toml`. Precedence is **Web override (`data/settings.json`) > `conf/super.toml` > built-in default**; every setting has a default and is validated on save. Changes apply immediately where possible (next maintenance pass for event retention, next process start for child logging) and are recorded as `settings.updated` in the audit stream. Listener, auth-secret, storage-path, license, and HMAC-key settings stay file-managed and are shown read-only. See [Config Reference — Runtime settings](/docs/06-internals/config-reference/#runtime-settings-web-managed).
+
+> [!NOTE]
+> Notify plugin settings are managed separately under **Settings → Notifications** (`conf/notify.toml`); they are not part of core runtime settings.
+
 ## Program Configuration
 
 Programs are **not** declared in `super.toml`. Define them via stack files, the API, or the CLI — Super persists them to `data/snapshot.json` and reloads them on start.

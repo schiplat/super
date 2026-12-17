@@ -35,6 +35,7 @@ The instance root is resolved from `SUPER_ROOT` first, then the binary's directo
 | `conf/notify.toml` | Licensed notify plugin config (optional) |
 | `data/` | Persisted registry / auth state |
 | `data/auth.db` | SSO config, sessions, named API tokens (`su_…`), `auth_secret_disabled` (`auth_settings`), auth audit events. |
+| `data/settings.json` | Web-managed runtime setting overrides (owner-only, `0600`; created on first save). See [Runtime settings](#runtime-settings-web-managed). |
 | `logs/` | Daemon (`app.log`), operation audit (`audit.jsonl`, legacy `audit.log` mirror, rotated `audit.jsonl.*`), and child process logs |
 | `run/` | Runtime files; default pidfile `run/superd.pid` when self-daemonizing |
 | `plugins/` | Licensed `.so` / `.dylib` libraries |
@@ -162,6 +163,35 @@ Controls `logs/audit.jsonl` (authoritative structured audit stream), rotation/re
 | `alert_failed_logins_window_secs` | int | `300` | Window for the failed-login threshold. |
 | `alert_denied` | int | `20` | Per-IP denied requests within the window before a `denied_spike` alert; `0` disables. |
 | `alert_denied_window_secs` | int | `300` | Window for the denied-request threshold. |
+
+## Runtime settings (Web-managed)
+
+A whitelist of non-secret, runtime-safe fields can be managed from **Settings → General** in the Dashboard (Admin only) or `GET`/`PUT /api/v1/settings`. Precedence is **Web override (`data/settings.json`) > `conf/super.toml` > built-in default**. Every setting has a default; `PUT` validates before persisting, applies immediately where noted, and writes a `settings.updated` audit record. Sending `null` for a key removes the override (reverts to `super.toml`/default). The overrides file is written atomically and owner-only (`0600`), and `super reload` keeps Web overrides on top of any `super.toml` edits.
+
+| Key | Type | Default | Apply | Description |
+| :--- | :--- | :--- | :--- | :--- |
+| `logging.log_level` | string | `info` | immediate | Daemon tracing filter (validated as an `EnvFilter`). |
+| `audit.retention_days` | int | `180` | immediate | Rotated audit segments kept (days; `0` = forever). |
+| `audit.max_file_mb` | int | `50` | immediate | Rotate audit files at this size. |
+| `audit.alert_failed_logins` | int | `10` | immediate | Failed-login alert threshold (`0` disables). |
+| `audit.alert_failed_logins_window_secs` | int | `300` | immediate | Window for the failed-login threshold. |
+| `audit.alert_denied` | int | `20` | immediate | Denied-request alert threshold (`0` disables). |
+| `audit.alert_denied_window_secs` | int | `300` | immediate | Window for the denied-request threshold. |
+| `server.auth_max_failures` | int | `20` | immediate | Per-IP failed-auth lockout threshold (`0` disables). |
+| `server.auth_failure_window` | int | `60` | immediate | Failure/lockout window (seconds). |
+| `server.flapping_window` | int | `60` | immediate | Flapping detection window (seconds). |
+| `server.flapping_threshold` | int | `5` | immediate | Restarts allowed within the flapping window. |
+| `storage.events_keep_days` | int | `30` | next maintenance pass | Event-history retention (days; `0` = keep all); applied on the next daily prune. |
+| `child_logging.driver` | `file` \| `stdout` | `file` | next process start | Child log destination. |
+| `child_logging.max_size_mb` | int | `10` | next process start | Child log rotation size. |
+| `child_logging.max_backups` | int | `5` | next process start | Rotated child logs kept. |
+| `child_logging.max_line_size_kb` | int | `16` | next process start | Max captured line length. |
+| `child_logging.timestamp` | `local` \| `utc` \| `none` | `local` | next process start | Timestamp prefix for captured child lines. |
+
+File-managed settings stay in `conf/super.toml` (or the environment) and appear **read-only** in the API/UI with a restart note; secrets are masked and never returned: `server.host`, `server.port`, `server.socket`, `server.socket_only`, `server.socket_mode`, `server.daemon`, `server.pidfile`, `server.shutdown_timeout`, `server.request_timeout_secs`, `server.enable_docs`, `server.auth_secret`, `storage.data_file`, `storage.log_dir`, `storage.events_file`, `audit.dir`, `audit.hmac_key`, `license.key`, `include.files`, and `event_hooks` (count only).
+
+> [!NOTE]
+> **Notify plugin settings are not part of core runtime settings.** The licensed `notify` plugin owns `conf/notify.toml` and its own API (`/api/v1/system/notify*`) and Dashboard pages (**Settings → Notifications**); core settings responses never include notify fields.
 
 ## `[include]` — program stack files
 

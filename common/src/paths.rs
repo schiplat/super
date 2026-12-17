@@ -6,6 +6,20 @@ use std::path::{Path, PathBuf};
 /// its sidecars) as a credential.
 pub const AUTH_DB_FILE_NAME: &str = "auth.db";
 
+/// Runtime settings overrides managed from the Web UI (`<data>/settings.json`).
+pub const SETTINGS_FILE_NAME: &str = "settings.json";
+
+/// Resolve `<data>/settings.json` from the resolved snapshot path, beside the
+/// auth store so custom `[storage].data_file` layouts keep all instance data
+/// together.
+pub fn settings_file_path(root: &Path, state_file: &Path) -> PathBuf {
+    state_file
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .map(|p| p.join(SETTINGS_FILE_NAME))
+        .unwrap_or_else(|| root.join("data").join(SETTINGS_FILE_NAME))
+}
+
 /// Resolve `<data>/auth.db` from the resolved snapshot path.
 ///
 /// Custom `[storage].data_file` layouts keep auth state beside the rest of the

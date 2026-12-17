@@ -28,8 +28,8 @@ pub use daemon::{
     should_write_pidfile, under_systemd,
 };
 pub use paths::{
-    AUTH_DB_FILE_NAME, auth_db_path, resolve_storage_path, resolve_super_root,
-    resolve_super_root_for_config,
+    AUTH_DB_FILE_NAME, SETTINGS_FILE_NAME, auth_db_path, resolve_storage_path, resolve_super_root,
+    resolve_super_root_for_config, settings_file_path,
 };
 pub use security::{
     DEFAULT_SOCKET_MODE, FetchUrlPolicy, MAX_LICENSE_B64_LEN, MAX_LICENSE_JSON_LEN,

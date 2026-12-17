@@ -137,7 +137,7 @@ fn warn_if_resource_limits_unenforced(
 pub struct Manager {
     config: ServerConfig,
     config_path: PathBuf,
-    log_reloader: Box<dyn Fn(String) -> anyhow::Result<()> + Send + Sync>,
+    log_reloader: Arc<dyn Fn(String) -> anyhow::Result<()> + Send + Sync>,
 
     rx: mpsc::Receiver<Command>,
     tx_self: mpsc::Sender<Command>,
@@ -269,7 +269,7 @@ impl Manager {
         Ok(Self {
             config,
             config_path,
-            log_reloader,
+            log_reloader: Arc::from(log_reloader),
             rx,
             tx_self,
             log_tx,
@@ -473,6 +473,11 @@ impl Manager {
             }
             Command::EmitEvent { event } => {
                 self.emit_event(event);
+            }
+            Command::ApplyConfig { config, reply } => {
+                self.config = *config;
+                self.controller.config = self.config.clone();
+                let _ = reply.send(());
             }
             Command::Reload { reply } => {
                 let res = self.handle_reload().await;
@@ -3092,7 +3097,9 @@ impl Manager {
         if common::config::legacy_top_level_auth_secret_present(&content) {
             anyhow::bail!(common::config::LEGACY_TOP_LEVEL_AUTH_SECRET_MSG);
         }
-        let new_config: ServerConfig = toml::from_str(&content)?;
+        let mut new_config: ServerConfig = toml::from_str(&content)?;
+        // Web-managed runtime settings win over super.toml (override > file).
+        crate::settings::apply_overrides(&mut new_config);
 
         if new_config.logging.log_level != self.config.logging.log_level {
             tracing::info!(

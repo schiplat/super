@@ -37,6 +37,8 @@ $SUPER_ROOT/
 
 If `notify.toml` does not exist, the plugin starts with zero channels and no notifications are sent.
 
+The plugin keeps `conf/notify.toml` owner-only (`0600`) and tightens an existing file at startup. Dashboard/API saves validate the config first, write a `0600` temp file, copy the previous file to `conf/notify.toml.bak`, and atomically rename the new file into place — a failed save never leaves a half-written config, and `super doctor` reports both files as secrets if their mode is loosened.
+
 > `$SUPER_ROOT` is the instance root resolved from the [`SUPER_ROOT` environment variable](/docs/06-internals/environment-variables#super_root) (falling back to the binary layout / working directory).
 
 ---
@@ -398,7 +400,7 @@ The plugin re-reads `conf/notify.toml` and applies the new channel list immediat
 
 | Method | Path | Role | Description |
 |--------|------|------|-------------|
-| `GET` | `/api/v1/system/notify` | any (secrets redacted for Viewer) | Read current config |
+| `GET` | `/api/v1/system/notify` | any (secrets masked for Operator/Viewer; audited as a sensitive read) | Read current config |
 | `PUT` | `/api/v1/system/notify` | Admin, Operator | Replace entire config |
 | `PUT` | `/api/v1/system/notify/channel` | Admin, Operator | Upsert a single channel |
 | `GET` | `/api/v1/system/notify/stats` | any authenticated | In-memory delivery metrics since daemon start |
@@ -413,9 +415,13 @@ curl -H "Authorization: Bearer $TOKEN" \
   http://127.0.0.1:9002/api/v1/system/notify
 ```
 
-Sensitive fields (`secret`, `token`, `key`, `authorization`, etc.) are automatically masked as `********` for Viewer.
+Sensitive fields (`secret`, `token`, `key`, `authorization`, etc.) are automatically masked as `********` for **Operator** and **Viewer**; only **Admin** receives plaintext values. Reading the config is recorded as a sensitive read in `logs/audit.jsonl`.
 
 ### Update configuration
+
+Saving validates the whole config before writing: channel IDs must be unique and non-empty, names/types must be non-empty, `delivery_keep_days` must be `0–3650`, and webhook targets must pass the [webhook URL policy](#webhook-url-policy). Invalid input returns `400` and leaves `conf/notify.toml` untouched.
+
+A masked placeholder (`********`) echoed back from a read keeps the stored secret, so Operator edits never clobber credentials. Every successful save is recorded in the core operation audit (`logs/audit.jsonl`) as an HTTP mutation and in `logs/notify.log` with the actor and channel count (never secret values).
 
 ```bash
 curl -X PUT http://127.0.0.1:9002/api/v1/system/notify \
@@ -798,9 +804,11 @@ Successful sends, failures, cooldown skips, and inhibition skips are stored in S
 Optional top-level keys in `conf/notify.toml`:
 
 ```toml
-delivery_keep_days = 14                 # 0 = never prune; default 14
+delivery_keep_days = 14                 # 0 = never prune; default 14 (max 3650)
 delivery_db = "data/notify_delivery.db" # relative to SUPER_ROOT
 ```
+
+`delivery_keep_days` can also be edited inline from the **Delivery** page footer (Admin/Operator) and takes effect on the next reload. `delivery_db` is file-managed (change it in `conf/notify.toml` and reload).
 
 | Outcome | Meaning |
 |---------|---------|
@@ -834,5 +842,5 @@ Program-scoped webhook markdown always includes **Program ID** (UUID) next to th
 | Config not updating after reload | Syntax error in `notify.toml` | Check daemon logs for parse errors; fix TOML and reload |
 | Template rendering fails | Invalid Handlebars syntax | Check template for unclosed `{{ }}` or undefined variables |
 | `log_tail` missing in notification | `include_log_tail = false` or not a `process_fatal` event | Set `include_log_tail = true`; log tail only appears on `process_fatal` |
-| Sensitive fields visible in API | Using Admin token | Non-Admin users see redacted fields; this is expected |
+| Sensitive fields visible in API | Using Admin token | Only Admin receives plaintext secrets; Operator/Viewer see `********` (this is expected) |
 | Delivery tab empty after events | Old daemon / plugin | Redeploy the `notify` plugin (Notifications pages are built into the dashboard shell) and restart `superd`; confirm `data/notify_delivery.db` exists |

@@ -100,6 +100,28 @@ fn logout_is_available_to_any_session() {
 }
 
 #[test]
+fn settings_are_admin_only_and_sensitive_reads() {
+    assert_eq!(
+        required_role(&method("GET"), "/api/v1/settings"),
+        UserRole::Admin
+    );
+    assert_eq!(
+        required_role(&method("PUT"), "/api/v1/settings"),
+        UserRole::Admin
+    );
+    assert!(!is_allowed(
+        &UserRole::Operator,
+        &method("PUT"),
+        "/api/v1/settings"
+    ));
+    assert!(is_sensitive_read(&method("GET"), "/api/v1/settings"));
+    assert!(!is_sensitive_read(&method("PUT"), "/api/v1/settings"));
+    // Notify plugin config exposes webhook URLs and channel secrets.
+    assert!(is_sensitive_read(&method("GET"), "/api/v1/system/notify"));
+    assert!(!is_sensitive_read(&method("PUT"), "/api/v1/system/notify"));
+}
+
+#[test]
 fn metrics_and_websocket_are_read_only() {
     assert!(is_allowed(&UserRole::Viewer, &method("GET"), "/metrics"));
     assert!(is_allowed(&UserRole::Viewer, &method("GET"), "/ws"));

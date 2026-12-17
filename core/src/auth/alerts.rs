@@ -9,7 +9,7 @@
 //! it like any other system event.
 
 use std::collections::{HashMap, VecDeque};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
 use common::SystemEvent;
@@ -34,17 +34,19 @@ impl Default for Thresholds {
     }
 }
 
-static THRESHOLDS: OnceLock<Thresholds> = OnceLock::new();
+static THRESHOLDS: RwLock<Option<Thresholds>> = RwLock::new(None);
 static SINK: OnceLock<Arc<dyn Fn(SystemEvent) + Send + Sync>> = OnceLock::new();
 
-/// Apply `[audit]` thresholds (call once at startup before serving).
+/// Apply `[audit]` thresholds. Called at startup and again whenever the
+/// runtime settings change them (idempotent, safe to call repeatedly).
 pub fn configure(section: &AuditSection) {
-    let _ = THRESHOLDS.set(Thresholds {
+    let thresholds = Thresholds {
         failed_logins: section.alert_failed_logins,
         failed_window: Duration::from_secs(section.alert_failed_logins_window_secs.max(1)),
         denied: section.alert_denied,
         denied_window: Duration::from_secs(section.alert_denied_window_secs.max(1)),
-    });
+    };
+    *THRESHOLDS.write().unwrap_or_else(|e| e.into_inner()) = Some(thresholds);
 }
 
 /// Install the delivery sink (daemon: forward into the manager event bus).
@@ -53,7 +55,11 @@ pub fn install_sink(sink: Arc<dyn Fn(SystemEvent) + Send + Sync>) {
 }
 
 fn thresholds() -> Thresholds {
-    THRESHOLDS.get().cloned().unwrap_or_default()
+    THRESHOLDS
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+        .unwrap_or_default()
 }
 
 #[derive(Default)]

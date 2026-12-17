@@ -11,9 +11,10 @@ Operation auditing is **built into `superd` in every edition**: the core writes 
 Super records:
 
 * **Every authenticated API mutation** (any non-GET request) as `http.request` — who, from where, what path, what status.
-* **Sensitive reads** (`GET`) — reading tokens, SSO configuration, sessions, the SSO audit trail, the current stack, program logs, or the audit stream itself (`/api/v1/audit*`).
+* **Sensitive reads** (`GET`) — reading tokens, SSO configuration, sessions, the SSO audit trail, the current stack, program logs, runtime settings (`/api/v1/settings`), the notify plugin configuration (`/api/v1/system/notify`, which exposes webhook URLs/secrets), or the audit stream itself (`/api/v1/audit*`).
 * **Authentication and authorization outcomes** — `auth.failed`, `auth.denied`, `auth.throttled`, `auth.unavailable`.
 * **Auth lifecycle events** mirrored from `auth.db` — `auth.login_success`, `auth.login_failure`, `auth.login_denied`, `auth.token_created`, `auth.token_renewed`, `auth.token_revoked`, `auth.token_role_changed`, `auth.auth_secret_disabled`, `auth.config_changed`, `auth.gate_changed`, `auth.secret_rotated`, `auth.session_revoked`, `auth.sessions_revoked_all`, `auth.cli_approved`.
+* **Runtime settings changes** — `settings.updated` (Admin `PUT /api/v1/settings`; detail lists each key's old → new value or reset).
 * **System lifecycle events** — `system.startup`, `system.shutdown`, `system.process_started`, `system.process_fatal`, `system.process_backoff`, `system.process_recovered`, `system.health_restart`, `system.memory_pressure`, `system.memory_oom_kill`.
 * **Security alerts** — `audit.alert` (see [Alerts](#alerts)).
 
@@ -31,7 +32,7 @@ The authoritative stream is **`$SUPER_ROOT/logs/audit.jsonl`** (or `[audit].dir`
 | :--- | :--- |
 | `schema` | Record schema version (`1`). |
 | `ts` | RFC 3339 timestamp with local offset. |
-| `event` | Event name (`http.request`, `auth.*`, `system.*`, `audit.alert`). |
+| `event` | Event name (`http.request`, `auth.*`, `system.*`, `settings.updated`, `audit.alert`). |
 | `outcome` | `success`, `failure`, `denied`, `warning`, `error`, or `info`. |
 | `seq` / `prev_hash` / `hash` | Hash-chain fields — see [Integrity](#integrity). |
 | `hmac` | Present when `[audit].hmac_key` or `hmac_key_file` is configured. |
@@ -69,7 +70,7 @@ On restart the writer recovers the chain from the tail of the active file (skipp
 * Files are created **owner-only (`0600`)**.
 * When `audit.jsonl` reaches `max_file_mb` (default **50 MB**), it is rotated to `audit.jsonl.<UTC timestamp>` (a numeric suffix is added on collision); the chain continues across segments. `audit.log` rotates alongside.
 * Rotated segments older than `retention_days` (default **180 days**) are deleted; `0` keeps them forever.
-* Security/domain events (`auth.*`, `audit.alert`, startup/shutdown) are **critical**: they wait up to 2 seconds for queue space and are `fsync`ed. Other events go through a bounded background queue — best-effort, a full queue drops the line with a stderr notice rather than stalling the API.
+* Security/domain events (`auth.*`, `settings.updated`, `audit.alert`, startup/shutdown) are **critical**: they wait up to 2 seconds for queue space and are `fsync`ed. Other events go through a bounded background queue — best-effort, a full queue drops the line with a stderr notice rather than stalling the API.
 * Authentication events in `data/auth.db` are retained for **180 days / 500,000 rows**.
 
 ## Configuration

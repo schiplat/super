@@ -14,6 +14,7 @@ import {
   RefreshCw,
   ScrollText,
   ShieldCheck,
+  SlidersHorizontal,
   Sun,
 } from 'lucide-vue-next';
 import { useProgramStore } from '@/stores/program';
@@ -100,6 +101,11 @@ const settingsNav = computed(() => {
   // License lives in the user menu (NavbarRight) — one entry, not two.
   if (!authStore.isAdmin) return [];
   const items = [
+    {
+      to: '/settings/general',
+      label: 'General',
+      icon: SlidersHorizontal,
+    },
     {
       to: '/settings/sso',
       label: 'SSO',

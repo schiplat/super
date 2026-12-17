@@ -154,6 +154,20 @@ impl ManagerHandle {
         Ok(())
     }
 
+    /// Push an effective runtime configuration into the manager actor (used
+    /// by Web-managed runtime settings).
+    pub async fn apply_config(&self, config: common::config::ServerConfig) -> anyhow::Result<()> {
+        let (tx, rx) = oneshot::channel();
+        self.tx
+            .send(Command::ApplyConfig {
+                config: Box::new(config),
+                reply: tx,
+            })
+            .await?;
+        rx.await?;
+        Ok(())
+    }
+
     pub async fn create_program(&self, req: CreateProgramRequest) -> anyhow::Result<Vec<Uuid>> {
         let (tx, rx) = oneshot::channel();
         self.tx

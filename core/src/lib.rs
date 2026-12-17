@@ -5,6 +5,7 @@ pub mod event_db;
 pub mod logger;
 pub mod manager;
 pub mod process;
+pub mod settings;
 pub mod store;
 
 pub mod artifact;
@@ -128,6 +129,17 @@ pub async fn bootstrap(extension: Box<dyn Extension>) -> anyhow::Result<SystemCo
     tokio::fs::create_dir_all(&conf_dir).await?;
     tokio::fs::create_dir_all(&run_dir).await?;
 
+    // 2b. Load Web-managed runtime settings (override > super.toml > default)
+    // before logging init so a persisted log-level override applies at startup.
+    let mut settings_base = server_config.clone();
+    settings_base.storage = storage.clone();
+    let settings_store = crate::settings::SettingsStore::open(
+        common::settings_file_path(&root, &storage.data_file),
+        paths.config_file.clone(),
+        settings_base,
+    )?;
+    let pre_effective = settings_store.effective_config();
+
     // 3. Init async logging (same resolved log_dir as child process logs)
     let file_appender = tracing_appender::rolling::daily(&storage.log_dir, "app.log");
 
@@ -136,7 +148,7 @@ pub async fn bootstrap(extension: Box<dyn Extension>) -> anyhow::Result<SystemCo
 
     // Support dynamic log level via reload layer
     let (filter, reload_handle) =
-        reload::Layer::new(EnvFilter::new(&server_config.logging.log_level));
+        reload::Layer::new(EnvFilter::new(&pre_effective.logging.log_level));
 
     let stdout_layer = tracing_subscriber::fmt::layer().with_target(true);
     let file_layer = tracing_subscriber::fmt::layer()
@@ -162,7 +174,7 @@ pub async fn bootstrap(extension: Box<dyn Extension>) -> anyhow::Result<SystemCo
     // authenticates on a non-loopback TCP bind — see common::auth_secret.
     let auth_secret_source: Option<&'static str>;
     let server_config = {
-        let mut c = server_config;
+        let mut c = pre_effective;
         use common::auth_secret::EffectiveAuthSecret;
         let effective = common::auth_secret::effective_auth_secret(
             c.server.auth_secret.as_deref(),
@@ -208,6 +220,12 @@ pub async fn bootstrap(extension: Box<dyn Extension>) -> anyhow::Result<SystemCo
         warn_if_config_world_readable(&paths.config_file).await;
     }
 
+    // Install the settings store with the fully resolved base config (auth
+    // secret resolved, storage paths absolute) and re-apply overrides.
+    settings_store.set_base_config(server_config.clone());
+    let runtime_config = settings_store.effective_config();
+    crate::settings::install(settings_store);
+
     // 4. Load persisted runtime snapshot
     let initial_state = match store::load_with_recovery(&storage.data_file).await {
         Ok(s) => s,
@@ -245,15 +263,14 @@ pub async fn bootstrap(extension: Box<dyn Extension>) -> anyhow::Result<SystemCo
     let (shutdown_tx, shutdown_rx) = broadcast::channel(1);
     let (tx, rx) = mpsc::channel(2048);
 
-    // Build log-level reload callback
-    let log_reloader = Box::new(move |new_level: String| -> anyhow::Result<()> {
-        let new_filter = EnvFilter::new(new_level);
-        reload_handle.reload(new_filter)?;
-        Ok(())
-    });
-
-    let mut runtime_config = server_config.clone();
-    runtime_config.storage = storage.clone();
+    // Build log-level reload callback (shared with runtime settings updates)
+    let log_reloader: std::sync::Arc<dyn Fn(String) -> anyhow::Result<()> + Send + Sync> =
+        std::sync::Arc::new(move |new_level: String| -> anyhow::Result<()> {
+            let new_filter = EnvFilter::new(new_level);
+            reload_handle.reload(new_filter)?;
+            Ok(())
+        });
+    crate::settings::install_log_reloader(log_reloader.clone());
 
     let mut paths = paths;
     paths.state_file = storage.data_file.clone();
@@ -263,10 +280,11 @@ pub async fn bootstrap(extension: Box<dyn Extension>) -> anyhow::Result<SystemCo
     paths.auth_db_file = common::auth_db_path(&root, &storage.data_file);
 
     // 5. Init Manager (core actor)
+    let log_reloader_for_manager = log_reloader.clone();
     let manager = Manager::new(
         runtime_config.clone(),
         paths.config_file.clone(),
-        log_reloader,
+        Box::new(move |level: String| log_reloader_for_manager(level)),
         rx,
         tx.clone(),
         initial_programs,

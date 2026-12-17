@@ -28,8 +28,9 @@
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, SyncSender, TrySendError};
+use std::sync::{Arc, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -107,20 +108,56 @@ enum Msg {
     Flush(SyncSender<()>),
 }
 
+/// Live rotation/retention limits shared by the writer thread and the
+/// runtime-settings endpoint, so changing `[audit]` limits takes effect
+/// without restarting the daemon.
+struct AuditLimits {
+    retention_days: AtomicU64,
+    max_file_bytes: AtomicU64,
+}
+
+impl AuditLimits {
+    fn new(retention_days: u64, max_file_bytes: u64) -> Self {
+        Self {
+            retention_days: AtomicU64::new(retention_days),
+            max_file_bytes: AtomicU64::new(max_file_bytes),
+        }
+    }
+
+    fn retention_days(&self) -> u64 {
+        self.retention_days.load(Ordering::Relaxed)
+    }
+
+    fn max_file_bytes(&self) -> u64 {
+        self.max_file_bytes.load(Ordering::Relaxed)
+    }
+
+    fn set(&self, retention_days: u64, max_file_bytes: u64) {
+        self.retention_days.store(retention_days, Ordering::Relaxed);
+        self.max_file_bytes.store(max_file_bytes, Ordering::Relaxed);
+    }
+}
+
 #[derive(Clone)]
 pub struct AuditLog {
     tx: SyncSender<Msg>,
+    limits: Arc<AuditLimits>,
 }
 
 impl AuditLog {
     /// Start the background writer for `<dir>/audit.jsonl` (authoritative)
     /// and `<dir>/audit.log` (legacy mirror).
     pub fn new(config: AuditConfig) -> Self {
+        let limits = Arc::new(AuditLimits::new(
+            config.retention_days,
+            config.max_file_bytes,
+        ));
+        let writer_limits = limits.clone();
         let (tx, rx) = mpsc::sync_channel::<Msg>(10_240);
         let _ = thread::Builder::new()
             .name("audit-writer".into())
             .spawn(move || {
-                let Some(mut writer) = Writer::new(config) else {
+                let Some(mut writer) = Writer::new(config, writer_limits) else {
                     return;
                 };
                 while let Ok(msg) = rx.recv() {
@@ -136,7 +173,7 @@ impl AuditLog {
                     }
                 }
             });
-        Self { tx }
+        Self { tx, limits }
     }
 
     /// Enqueue one record. Never blocks; a full queue drops the line with a
@@ -217,6 +254,13 @@ pub fn installed_config() -> Option<&'static AuditConfig> {
     CONFIG.get()
 }
 
+/// Update the live audit rotation/retention limits (runtime settings change).
+pub fn update_limits(retention_days: u64, max_file_bytes: u64) {
+    if let Some(log) = GLOBAL.get() {
+        log.limits.set(retention_days, max_file_bytes);
+    }
+}
+
 /// Flush the process-wide log, if installed.
 pub fn flush() {
     if let Some(log) = GLOBAL.get() {
@@ -248,13 +292,12 @@ struct Writer {
     seq: u64,
     prev_hash: String,
     hmac_key: Option<Vec<u8>>,
-    max_file_bytes: u64,
-    retention_days: u64,
+    limits: Arc<AuditLimits>,
     last_prune_secs: u64,
 }
 
 impl Writer {
-    fn new(config: AuditConfig) -> Option<Self> {
+    fn new(config: AuditConfig, limits: Arc<AuditLimits>) -> Option<Self> {
         if let Err(e) = std::fs::create_dir_all(&config.dir) {
             eprintln!("[audit] cannot create {}: {e}", config.dir.display());
             return None;
@@ -268,7 +311,7 @@ impl Writer {
         let jsonl_size = file_len(&jsonl_path);
         let legacy_size = file_len(&legacy_path);
         let (seq, prev_hash) = load_chain_state(&jsonl_path);
-        prune_rotated(&config.dir, config.retention_days);
+        prune_rotated(&config.dir, limits.retention_days());
         Some(Self {
             jsonl_path,
             legacy_path,
@@ -279,15 +322,15 @@ impl Writer {
             seq,
             prev_hash,
             hmac_key: config.hmac_key,
-            max_file_bytes: config.max_file_bytes,
-            retention_days: config.retention_days,
+            limits,
             last_prune_secs: unix_secs(),
         })
     }
 
     fn write(&mut self, record: Value, legacy: Option<String>, critical: bool) {
         self.maybe_prune();
-        if self.max_file_bytes > 0 && self.jsonl_size >= self.max_file_bytes {
+        let max_file_bytes = self.limits.max_file_bytes();
+        if max_file_bytes > 0 && self.jsonl_size >= max_file_bytes {
             rotate_file(&self.jsonl_path, &mut self.jsonl_file, &mut self.jsonl_size);
         }
         let (line, hash) = seal_record(self.seq, &self.prev_hash, self.hmac_key.as_deref(), record);
@@ -295,7 +338,7 @@ impl Writer {
         self.prev_hash = hash;
         self.write_jsonl(&line, critical);
         if let Some(legacy_line) = legacy {
-            if self.max_file_bytes > 0 && self.legacy_size >= self.max_file_bytes {
+            if max_file_bytes > 0 && self.legacy_size >= max_file_bytes {
                 rotate_file(
                     &self.legacy_path,
                     &mut self.legacy_file,
@@ -363,7 +406,7 @@ impl Writer {
             .parent()
             .map(Path::to_path_buf)
             .unwrap_or_default();
-        prune_rotated(&dir, self.retention_days);
+        prune_rotated(&dir, self.limits.retention_days());
         self.last_prune_secs = now;
     }
 }
@@ -715,6 +758,22 @@ pub fn log_auth_event(
     super::alerts::on_auth_event(kind, detail);
 }
 
+/// Runtime settings change (`settings.updated`): critical because it alters
+/// authentication/audit/process behavior. Values are non-secret by design
+/// (the settings whitelist contains no credentials).
+pub fn settings_update_record(actor: Option<&UserContext>, detail: &str) -> Value {
+    let mut obj = base_record("settings.updated", "success");
+    if let Some(user) = actor {
+        obj.insert("actor".into(), actor_json(user, "-"));
+    }
+    obj.insert("detail".into(), json!(detail));
+    Value::Object(obj)
+}
+
+pub fn log_settings_update(actor: Option<&UserContext>, detail: &str) {
+    emit_critical(settings_update_record(actor, detail), None);
+}
+
 /// System lifecycle event → structured record (`system.*`) plus its legacy
 /// `[SYSTEM] …` line. Startup/shutdown are critical; process events are
 /// best-effort.
@@ -1015,6 +1074,24 @@ mod tests {
         assert_eq!(
             record["detail"],
             "role is not allowed to perform that action"
+        );
+    }
+
+    #[test]
+    fn settings_update_record_carries_actor_and_detail() {
+        let record = settings_update_record(
+            Some(&user()),
+            "logging.log_level: \"info\" -> \"debug\"; audit.retention_days reset (now 90)",
+        );
+        assert_eq!(record["event"], "settings.updated");
+        assert_eq!(record["outcome"], "success");
+        assert_eq!(record["actor"]["name"], "alice");
+        assert_eq!(record["actor"]["role"], "operator");
+        assert!(
+            record["detail"]
+                .as_str()
+                .unwrap()
+                .contains("logging.log_level")
         );
     }
 

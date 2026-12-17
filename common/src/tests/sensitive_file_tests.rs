@@ -180,6 +180,25 @@ fn audit_stream_and_hmac_key_are_checked() {
 }
 
 #[test]
+fn notify_config_and_backup_are_treated_as_secrets() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    write_mode(root, "conf/notify.toml", 0o644);
+    write_mode(root, "conf/notify.toml.bak", 0o640);
+
+    let audit = audit_instance(root, &test_config(None, None));
+    let find = |name: &str| {
+        audit
+            .findings
+            .iter()
+            .find(|f| f.path.ends_with(name))
+            .map(|f| f.severity)
+    };
+    assert_eq!(find("notify.toml"), Some(PermissionSeverity::Warning));
+    assert_eq!(find("notify.toml.bak"), Some(PermissionSeverity::Warning));
+}
+
+#[test]
 fn config_file_is_skipped_without_a_live_auth_secret() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();

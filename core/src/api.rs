@@ -292,6 +292,7 @@ pub fn make_api_router(
         .route("/groups/{name}/stop", post(stop_group))
         .route("/groups/{name}/restart", post(restart_group))
         .route("/stack", put(apply_stack).get(export_stack))
+        .route("/settings", get(get_settings).put(put_settings))
         .route("/system/shutdown", post(system_shutdown))
         .route("/system/reload", post(system_reload))
         .route("/system/stats", get(system_stats))
@@ -434,6 +435,42 @@ mod private {
             inner.poll(cx)
         }
     }
+}
+
+/// Runtime-tunable core settings (Admin-only; no notify plugin fields).
+async fn get_settings(
+    State(_state): State<AppState>,
+) -> Result<Json<crate::settings::SettingsResponse>, AppError> {
+    crate::settings::current().map(Json).ok_or_else(|| {
+        AppError(
+            StatusCode::SERVICE_UNAVAILABLE,
+            anyhow::anyhow!("settings store is not available"),
+        )
+    })
+}
+
+/// Update runtime settings. Validation failures answer 400; a successful
+/// update is persisted (owner-only), applied live, and audited as
+/// `settings.updated`.
+async fn put_settings(
+    State(state): State<AppState>,
+    user: Option<Extension<UserContext>>,
+    LocatedJson(body): LocatedJson<crate::settings::UpdateSettingsRequest>,
+) -> Result<Json<crate::settings::SettingsResponse>, AppError> {
+    let actor = user.as_ref().map(|Extension(u)| u);
+    crate::settings::update(body.values, Some(&state.manager), actor)
+        .await
+        .map(Json)
+        .map_err(|e| {
+            let msg = e.to_string();
+            let status = if msg.starts_with("unknown setting") || msg.starts_with("invalid setting")
+            {
+                StatusCode::BAD_REQUEST
+            } else {
+                StatusCode::INTERNAL_SERVER_ERROR
+            };
+            AppError(status, e)
+        })
 }
 
 /// System Shutdown

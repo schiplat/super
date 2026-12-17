@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import apiClient from '@/api/client';
+import { useAuthStore } from '@/stores/auth';
 import UiBadge from '@/components/ui/UiBadge.vue';
+import { alertDialog } from '@/lib/app-dialog';
 import { ref, onMounted, onUnmounted, computed, inject, type Ref } from 'vue';
 import {
-  Bell, RefreshCw, ArrowUp, ArrowDown, Search, ChevronRight,
+  Bell, RefreshCw, ArrowUp, ArrowDown, Search, ChevronRight, Pencil, Check, X,
 } from 'lucide-vue-next';
 import {
   type NotificationConfig,
@@ -18,6 +20,12 @@ const EVENT_OPTIONS = TRIGGER_OPTIONS.filter(t => t.value !== '*');
 type SortField = 'time' | 'outcome' | 'channel' | 'event' | 'program';
 
 const headerAction = inject<Ref<NotifyHeaderAction>>('notifyHeaderAction');
+
+const authStore = useAuthStore();
+const canEdit = computed(() => authStore.canOperate);
+const editingKeepDays = ref(false);
+const keepDaysDraft = ref(14);
+const savingKeepDays = ref(false);
 
 const channels = ref<{ id: string; name: string }[]>([]);
 
@@ -178,6 +186,41 @@ function onPageSizeChange(e: Event) {
   deliveryPageSize.value = Number((e.target as HTMLSelectElement).value);
   deliveryPage.value = 1;
   void fetchDeliveries();
+}
+
+function startEditKeepDays() {
+  keepDaysDraft.value = deliveryStats.value.keep_days ?? 14;
+  editingKeepDays.value = true;
+}
+
+async function saveKeepDays() {
+  const days = Number(keepDaysDraft.value);
+  if (!Number.isInteger(days) || days < 0 || days > 3650) {
+    await alertDialog('Retention must be a whole number between 0 and 3650 days (0 = never prune).', {
+      title: 'Validation',
+    });
+    return;
+  }
+  savingKeepDays.value = true;
+  try {
+    const res = await apiClient.get<NotificationConfig>('/api/v1/system/notify');
+    const cfg = res.data;
+    await apiClient.put('/api/v1/system/notify', {
+      channels: cfg.channels || [],
+      inhibition_rules: cfg.inhibition_rules || [],
+      delivery_keep_days: days,
+      ...(cfg.delivery_db ? { delivery_db: cfg.delivery_db } : {}),
+    });
+    editingKeepDays.value = false;
+    await fetchDeliveries();
+  } catch (e: any) {
+    await alertDialog(`Save failed: ${e.response?.data || e.message}`, {
+      title: 'Save failed',
+      variant: 'destructive',
+    });
+  } finally {
+    savingKeepDays.value = false;
+  }
 }
 
 onMounted(async () => {
@@ -450,8 +493,55 @@ onUnmounted(() => {
 
     <!-- Footer -->
     <div v-if="deliveries.length" class="flex flex-wrap items-center justify-between gap-3 border-t border-border/40 px-5 py-2.5 text-xs text-muted-foreground">
-      <span class="tabular-nums">
-        Showing {{ rangeStart }}–{{ rangeEnd }} of {{ deliveryStats.total }} deliveries · kept for {{ deliveryStats.keep_days || '∞' }} days
+      <span class="inline-flex flex-wrap items-center gap-1.5 tabular-nums">
+        <span>Showing {{ rangeStart }}–{{ rangeEnd }} of {{ deliveryStats.total }} deliveries · kept for</span>
+        <template v-if="editingKeepDays">
+          <input
+            v-model.number="keepDaysDraft"
+            type="number"
+            min="0"
+            max="3650"
+            aria-label="Delivery retention days"
+            class="field-control field-control-sm !w-20 !text-xs"
+            :disabled="savingKeepDays"
+            @keydown.enter="saveKeepDays"
+            @keydown.esc="editingKeepDays = false"
+          />
+          <span>days</span>
+          <button
+            type="button"
+            class="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground disabled:opacity-35"
+            :disabled="savingKeepDays"
+            title="Save retention"
+            aria-label="Save retention"
+            @click="saveKeepDays"
+          >
+            <Check class="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            class="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground disabled:opacity-35"
+            :disabled="savingKeepDays"
+            title="Cancel"
+            aria-label="Cancel"
+            @click="editingKeepDays = false"
+          >
+            <X class="w-3.5 h-3.5" />
+          </button>
+        </template>
+        <template v-else>
+          <span>{{ deliveryStats.keep_days || '∞' }} days</span>
+          <button
+            v-if="canEdit"
+            type="button"
+            class="inline-flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
+            title="Edit retention"
+            aria-label="Edit retention"
+            @click="startEditKeepDays"
+          >
+            <Pencil class="w-3 h-3" />
+          </button>
+        </template>
       </span>
       <div class="flex items-center gap-1.5">
         <select

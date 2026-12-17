@@ -54,6 +54,9 @@ pub fn required_role(method: &Method, path: &str) -> UserRole {
         || path.starts_with("/api/v1/audit/")
         // Branding writes change what every operator sees.
         || path.starts_with("/api/v1/branding")
+        // Runtime settings control auth throttling, audit retention/alerts,
+        // and process lifecycle behavior.
+        || path == "/api/v1/settings"
         || path == "/api/v1/system/shutdown"
         || path == "/api/v1/system/reload"
     {
@@ -87,6 +90,10 @@ pub fn is_sensitive_read(method: &Method, path: &str) -> bool {
         || (path.starts_with("/api/v1/programs/") && path.ends_with("/logs"))
         || path == "/api/v1/audit"
         || path.starts_with("/api/v1/audit/")
+        // Effective runtime settings (including which values are overridden).
+        || path == "/api/v1/settings"
+        // Notify plugin config: webhook URLs and channel secrets.
+        || path == "/api/v1/system/notify"
 }
 
 #[cfg(test)]

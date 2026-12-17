@@ -242,6 +242,18 @@ pub fn audit_instance(root: &Path, cfg: &ServerConfig) -> PermissionAudit {
     if has_live_secret {
         push_target(&mut targets, root.join("conf/super.toml"), PathKind::Secret);
     }
+    // Notify plugin config (and its pre-save backup) carries webhook URLs and
+    // per-channel secrets.
+    push_target(
+        &mut targets,
+        root.join("conf/notify.toml"),
+        PathKind::Secret,
+    );
+    push_target(
+        &mut targets,
+        root.join("conf/notify.toml.bak"),
+        PathKind::Secret,
+    );
 
     let storage = cfg.storage.resolve_under_root(root);
     let data_dir = storage

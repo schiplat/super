@@ -67,6 +67,11 @@ const router = createRouter({
           component: License
         },
         {
+          path: 'settings/general',
+          name: 'GeneralSettings',
+          component: () => import('@/views/GeneralSettings.vue'),
+        },
+        {
           path: 'settings/sso',
           name: 'AuthSettings',
           component: () => import('@/views/AuthSettings.vue'),

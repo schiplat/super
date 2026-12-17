@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use tokio::sync::oneshot;
 use uuid::Uuid;
 
+use common::config::ServerConfig;
 use common::{
     BatchProgramRequest, BatchProgramResponse, CreateProgramRequest, HealthResponse, ProgramConfig,
     ProgramInfo, ProgramSummary, StackApplyRequest, UpdateProgramRequest,
@@ -195,5 +196,13 @@ pub enum Command {
     /// (event hooks + notify extension).
     EmitEvent {
         event: common::SystemEvent,
+    },
+
+    /// Replace the effective runtime config after a Web-managed settings
+    /// change (keeps process lifecycle / child logging config in sync without
+    /// re-reading `super.toml`).
+    ApplyConfig {
+        config: Box<ServerConfig>,
+        reply: oneshot::Sender<()>,
     },
 }
