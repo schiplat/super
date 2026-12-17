@@ -358,6 +358,15 @@ impl Manager {
     }
 
     fn emit_event(&self, event: common::SystemEvent) {
+        // Mirror audit alerts into the persisted event history so the dashboard
+        // Overview can show a Viewer-safe "security signals" summary from
+        // /events and /events/stats. The authoritative security record remains
+        // the hash-chained audit stream; this is a derived, non-sensitive copy
+        // (rule id + summary only, no actor/IP/detail). Encode the rule id as a
+        // `rule|summary` msg prefix so the UI can group counts per rule.
+        if let common::SystemEvent::AuditAlert { rule, summary, .. } = &event {
+            self.record_system_event("audit_alert", format!("{}|{}", rule, summary));
+        }
         crate::event_hooks::emit(&self.extension, &self.config.event_hooks, event);
     }
 

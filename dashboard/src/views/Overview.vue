@@ -7,6 +7,7 @@ import apiClient from '@/api/client'
 import { API_PATHS } from '@/api/paths'
 import { useProgramStore } from '@/stores/program'
 import HostCard from '@/components/HostCard.vue'
+import SecuritySignals from '@/components/SecuritySignals.vue'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiEmptyState from '@/components/ui/UiEmptyState.vue'
 import UiSection from '@/components/ui/UiSection.vue'
@@ -134,6 +135,8 @@ onMounted(async () => {
         </div>
         <UiEmptyState v-else title="Everything is healthy" hint="No failing or unhealthy programs." />
         </UiSection>
+
+        <SecuritySignals />
 
         <HostCard />
       </div>
