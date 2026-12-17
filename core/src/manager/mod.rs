@@ -207,6 +207,10 @@ pub struct Manager {
 
     /// UTC day (epoch / 86400) of the last `events_keep_days` prune.
     last_event_prune: u64,
+
+    /// `StartProgram` replies held while the program's `pre_start` hook runs
+    /// off-actor. Completed (Ok or Err) by `PreStartHookDone` / cancellation.
+    pending_start_replies: HashMap<Uuid, Vec<tokio::sync::oneshot::Sender<anyhow::Result<()>>>>,
 }
 impl Manager {
     #[allow(clippy::too_many_arguments)]
@@ -329,6 +333,7 @@ impl Manager {
             event_db,
             event_tx,
             last_event_prune: 0,
+            pending_start_replies: HashMap::new(),
         })
     }
 
@@ -549,6 +554,7 @@ impl Manager {
                 // program (dependency auto-start is allowed again).
                 self.registry.stopped_by_user.remove(&id);
                 self.registry.mark_dirty();
+                let pending_before = self.controller.pending_pre_start_count(&id);
                 let res = self
                     .controller
                     .spawn_program(&mut self.registry, id, 0)
@@ -560,7 +566,16 @@ impl Manager {
                 {
                     tracing::error!("Failed to persist program state: {e}");
                 }
-                let _ = reply.send(res);
+                if res.is_ok() && self.controller.pending_pre_start_count(&id) > pending_before {
+                    // The `pre_start` hook is running off-actor; hold the reply
+                    // until `PreStartHookDone` reports the real outcome.
+                    self.pending_start_replies
+                        .entry(id)
+                        .or_default()
+                        .push(reply);
+                } else {
+                    let _ = reply.send(res);
+                }
             }
             Command::DependencyStart { id } => {
                 // Dependency-initiated: spawn without touching `autostart`
@@ -588,11 +603,32 @@ impl Manager {
                 {
                     tracing::error!("Failed to persist program state: {e}");
                 }
+                if res.is_ok() {
+                    // A start still waiting on its pre_start hook was cancelled
+                    // by this stop; release its held reply with the outcome.
+                    if let Some(senders) = self.pending_start_replies.remove(&id) {
+                        for sender in senders {
+                            let _ = sender.send(Err(anyhow::anyhow!(
+                                "Program was stopped before start completed"
+                            )));
+                        }
+                    }
+                }
                 let _ = reply.send(res);
             }
             Command::RestartProgram { id, reply } => {
+                let pending_before = self.controller.pending_pre_start_count(&id);
                 let res = self.handle_restart_request(id).await;
-                let _ = reply.send(res);
+                if res.is_ok() && self.controller.pending_pre_start_count(&id) > pending_before {
+                    // Restart of a stopped program with a `pre_start` hook:
+                    // hold the reply until the deferred spawn resolves.
+                    self.pending_start_replies
+                        .entry(id)
+                        .or_default()
+                        .push(reply);
+                } else {
+                    let _ = reply.send(res);
+                }
             }
             Command::RemoveProgram { id, reply } => {
                 let res = self.handle_remove(id).await;
@@ -841,11 +877,42 @@ impl Manager {
                 let _ = reply.send(res);
             }
             Command::InternalMetricsUpdate { metrics } => {
-                for (id, (cpu, mem)) in metrics {
-                    if let Some(state) = self.registry.get_running_mut(&id) {
+                for ((id, pid), (cpu, mem)) in metrics {
+                    if let Some(states) = self.registry.get_running_all_mut(&id)
+                        && let Some(state) = states.iter_mut().find(|s| s.pid == pid)
+                    {
                         state.cpu_usage = cpu;
                         state.mem_usage = mem;
                     }
+                }
+            }
+            Command::PreStartHookDone { id, token, ok } => {
+                let res = self
+                    .controller
+                    .finish_pre_start(&mut self.registry, id, token, ok)
+                    .await;
+                let sender = match self.pending_start_replies.get_mut(&id) {
+                    Some(v) if !v.is_empty() => Some(v.remove(0)),
+                    _ => None,
+                };
+                if self
+                    .pending_start_replies
+                    .get(&id)
+                    .is_some_and(|v| v.is_empty())
+                {
+                    self.pending_start_replies.remove(&id);
+                }
+                if let Some(sender) = sender {
+                    let _ = sender.send(res);
+                }
+            }
+            Command::PreStopHookDone { id } => {
+                if let Err(e) = self
+                    .controller
+                    .finish_pre_stop(&mut self.registry, id)
+                    .await
+                {
+                    tracing::warn!("Pre-stop hook continuation failed for {}: {}", id, e);
                 }
             }
             Command::CronTick => {
@@ -894,7 +961,8 @@ impl Manager {
                     // Only when every slot is taken does `on_overlap` decide
                     // whether to skip, queue (bounded by `max_queued`), or
                     // kill the oldest run for the new one.
-                    let active = self.registry.running_count(&t.id);
+                    let active = self.registry.running_count(&t.id)
+                        + self.controller.pending_pre_start_count(&t.id);
                     if active >= max_concurrent {
                         match overlap {
                             common::CronOverlap::Skip => {
@@ -1017,7 +1085,10 @@ impl Manager {
                             }
                         };
                         let max_concurrent = cfg.max_concurrent_eff() as usize;
-                        if self.registry.running_count(&id) >= max_concurrent {
+                        if self.registry.running_count(&id)
+                            + self.controller.pending_pre_start_count(&id)
+                            >= max_concurrent
+                        {
                             break; // no free slot right now; wait for a later tick
                         }
                         tracing::info!("Cron job triggered: {}", cfg.name);
@@ -1473,8 +1544,20 @@ impl Manager {
             .clone();
 
         if old_config.resource_limits != new_config.resource_limits {
-            self.extension
-                .on_update(id, pid, &old_config, &new_config)?;
+            let ext = self.extension.clone();
+            let old_cfg = old_config.clone();
+            let new_cfg = new_config.clone();
+            match tokio::task::spawn_blocking(move || ext.on_update(id, pid, &old_cfg, &new_cfg))
+                .await
+            {
+                Ok(res) => res?,
+                Err(e) => {
+                    return Err(anyhow::anyhow!(
+                        "Extension panicked during on_update: {}",
+                        e
+                    ));
+                }
+            }
         }
 
         self.registry.mark_dirty();
@@ -1833,19 +1916,11 @@ impl Manager {
         let exited_pid = state.pid;
         let exited_uptime = chrono::Utc::now().timestamp() as u64 - state.start_time;
 
-        // Stop health check task and resource monitor
+        // Stop health check task and resource monitor (per-instance PID mapping).
         if let Some(task) = state.health_task {
             task.abort();
         }
-        // If sibling instances remain (scheduled task with `max_concurrent > 1`),
-        // keep the monitor pointed at the new primary.
-        let siblings = self.registry.get_running_all(&id).len();
-        self.monitor.unwatch(&id);
-        if siblings > 0
-            && let Some(next) = self.registry.get_running(&id)
-        {
-            self.monitor.watch(id, next.pid);
-        }
+        self.monitor.unwatch_pid(&id, exited_pid);
 
         tracing::info!(
             "Program exited: {} (PID: {}), Code: {:?}",
@@ -2025,11 +2100,15 @@ impl Manager {
                 return;
             }
             if state.stopping {
-                let _ = self.log_tx.send(WsMessage::StatusChange {
-                    id,
-                    status: ProcessStatus::Stopped,
-                    name: program_name.clone(),
-                });
+                // With `max_concurrent > 1`, sibling instances may still be
+                // running; only flip the status when the last instance exits.
+                if self.registry.running_count(&id) == 0 {
+                    let _ = self.log_tx.send(WsMessage::StatusChange {
+                        id,
+                        status: ProcessStatus::Stopped,
+                        name: program_name.clone(),
+                    });
+                }
                 return;
             }
             // With `max_concurrent > 1`, sibling instances may still be running;
@@ -2875,6 +2954,15 @@ impl Manager {
     async fn handle_shutdown(&mut self) {
         tracing::info!("System shutting down...");
 
+        // Cancel deferred pre_start hooks: no new process may start while the
+        // daemon is shutting down, and release any held StartProgram replies.
+        self.controller.cancel_all_pending_pre_start();
+        for (_, senders) in self.pending_start_replies.drain() {
+            for sender in senders {
+                let _ = sender.send(Err(anyhow::anyhow!("Daemon is shutting down")));
+            }
+        }
+
         if let Err(e) = self.flush_to_disk().await {
             tracing::error!("Failed to save state during shutdown: {}", e);
         }
@@ -2913,6 +3001,51 @@ impl Manager {
                 {
                     tracing::error!("Failed to stop program {}: {}", id, e);
                 }
+            }
+        }
+
+        // `pre_stop` hooks run off-actor; wait for them (bounded by the hook
+        // timeout) before starting the exit deadline so they keep their
+        // historical timing and every process still receives its stop signal.
+        let hook_deadline = tokio::time::Instant::now()
+            + std::time::Duration::from_secs(crate::hooks::DEFAULT_LIFECYCLE_HOOK_TIMEOUT_SECS + 5);
+        while self.controller.pending_pre_stop_count() > 0 {
+            if tokio::time::Instant::now() > hook_deadline {
+                tracing::warn!(
+                    "Pre-stop hooks did not finish within {}s during shutdown; forcing kills",
+                    crate::hooks::DEFAULT_LIFECYCLE_HOOK_TIMEOUT_SECS + 5
+                );
+                for (_id, state_pid) in self.registry.all_running_pids() {
+                    let _ = nix::sys::signal::kill(
+                        nix::unistd::Pid::from_raw(-(state_pid as i32)),
+                        Signal::SIGKILL,
+                    );
+                }
+                break;
+            }
+            match self.rx.try_recv() {
+                Ok(Command::PreStopHookDone { id }) => {
+                    if let Err(e) = self
+                        .controller
+                        .finish_pre_stop(&mut self.registry, id)
+                        .await
+                    {
+                        tracing::warn!("Pre-stop hook continuation failed for {}: {}", id, e);
+                    }
+                }
+                Ok(Command::ProcessExited {
+                    id,
+                    pid,
+                    code,
+                    signal,
+                }) => {
+                    self.handle_exited(id, pid, code, signal).await;
+                }
+                Ok(_) => {}
+                Err(mpsc::error::TryRecvError::Empty) => {
+                    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                }
+                Err(mpsc::error::TryRecvError::Disconnected) => break,
             }
         }
 
@@ -3320,12 +3453,16 @@ impl Manager {
                 ProcessStatus::Running
             };
 
+            let (cpu, mem) = self
+                .registry
+                .total_metrics(id)
+                .unwrap_or((state.cpu_usage, state.mem_usage));
             (
                 s,
                 Some(state.pid),
                 Some(now.saturating_sub(state.start_time)),
-                Some(state.cpu_usage),
-                Some(state.mem_usage),
+                Some(cpu),
+                Some(mem),
             )
         } else if self.registry.restarting.contains(id) {
             (ProcessStatus::Backoff, None, None, None, None)
@@ -3517,6 +3654,17 @@ impl Manager {
         if self.registry.is_running(&id) {
             return Err(anyhow::anyhow!("Cannot remove running program"));
         }
+        // A start still waiting on its pre_start hook has no runtime state yet:
+        // cancel the deferred spawn and release its held reply.
+        if self.controller.cancel_pending_pre_start(&id)
+            && let Some(senders) = self.pending_start_replies.remove(&id)
+        {
+            for sender in senders {
+                let _ = sender.send(Err(anyhow::anyhow!(
+                    "Program was removed before start completed"
+                )));
+            }
+        }
         let config_opt = self.registry.programs.remove(&id);
         let removed = match config_opt {
             Some(cfg) => cfg,
@@ -3688,10 +3836,14 @@ impl Manager {
 
             let (is_up, cpu, mem, uptime, restarts, status_code) =
                 if let Some(state) = self.registry.get_running(id) {
+                    let (cpu, mem) = self
+                        .registry
+                        .total_metrics(id)
+                        .unwrap_or((state.cpu_usage, state.mem_usage));
                     (
                         1,
-                        state.cpu_usage,
-                        state.mem_usage,
+                        cpu,
+                        mem,
                         now.saturating_sub(state.start_time),
                         state.retry_count,
                         if state.is_healthy { 1 } else { 5 },

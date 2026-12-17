@@ -102,6 +102,18 @@ impl ProcessRegistry {
         self.running.get(id).map_or(0, |v| v.len())
     }
 
+    /// Summed CPU / memory across every running instance of a program.
+    /// `None` when the program has no running instance.
+    pub fn total_metrics(&self, id: &Uuid) -> Option<(f32, u64)> {
+        let states = self.running.get(id)?;
+        if states.is_empty() {
+            return None;
+        }
+        Some(states.iter().fold((0.0f32, 0u64), |(cpu, mem), s| {
+            (cpu + s.cpu_usage, mem.saturating_add(s.mem_usage))
+        }))
+    }
+
     /// Total number of running instances across all programs.
     pub fn total_running(&self) -> usize {
         self.running.values().map(|v| v.len()).sum()

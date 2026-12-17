@@ -19,6 +19,19 @@ use common::{ProcessStatus, ProgramConfig, SystemEvent, WsMessage};
 #[cfg(unix)]
 use std::os::unix::process::ExitStatusExt;
 
+/// Deferred spawn state for a program whose `pre_start` hook is running in
+/// its own task. The hook task reports back with `Command::PreStartHookDone`;
+/// [`LifecycleController::finish_pre_start`] re-enters the actor and resumes
+/// from `spawn_after_pre_start`.
+struct PendingPreStart {
+    token: u64,
+    retry_count: u32,
+    config: ProgramConfig,
+    extra_envs: Option<HashMap<String, String>>,
+    stdout_log_config: logger::LogConfig,
+    stderr_log_config: logger::LogConfig,
+}
+
 /// Lifecycle controller: spawn, stop, and signal logic.
 pub struct LifecycleController {
     // Core dependencies
@@ -37,6 +50,14 @@ pub struct LifecycleController {
 
     // Internal flapping tracker
     pub tracker: FlappingTracker,
+
+    /// In-flight `pre_start` hooks (per program, token-disambiguated for
+    /// overlapping cron instances).
+    pending_pre_start: HashMap<Uuid, Vec<PendingPreStart>>,
+    /// Programs waiting for their `pre_stop` hook before stop signals are sent;
+    /// value is the `force` flag captured by `stop_program`.
+    pending_pre_stop: HashMap<Uuid, bool>,
+    next_hook_token: u64,
 }
 
 impl LifecycleController {
@@ -56,7 +77,44 @@ impl LifecycleController {
             monitor,
             event_tx,
             tracker: FlappingTracker::new(),
+            pending_pre_start: HashMap::new(),
+            pending_pre_stop: HashMap::new(),
+            next_hook_token: 0,
         }
+    }
+
+    /// Number of `pre_start` hooks currently running for a program.
+    pub fn pending_pre_start_count(&self, id: &Uuid) -> usize {
+        self.pending_pre_start.get(id).map_or(0, |v| v.len())
+    }
+
+    /// Cancel every in-flight `pre_start` hook for a program. The hook task
+    /// still finishes (bounded by the hook timeout), but its continuation is
+    /// dropped because the pending entry is gone.
+    pub fn cancel_pending_pre_start(&mut self, id: &Uuid) -> bool {
+        self.pending_pre_start
+            .remove(id)
+            .is_some_and(|v| !v.is_empty())
+    }
+
+    /// Cancel every in-flight `pre_start` hook (daemon shutdown).
+    pub fn cancel_all_pending_pre_start(&mut self) {
+        self.pending_pre_start.clear();
+    }
+
+    /// Number of programs waiting on an offloaded `pre_stop` hook.
+    pub fn pending_pre_stop_count(&self) -> usize {
+        self.pending_pre_stop.len()
+    }
+
+    fn take_pending_pre_start(&mut self, id: Uuid, token: u64) -> Option<PendingPreStart> {
+        let entries = self.pending_pre_start.get_mut(&id)?;
+        let pos = entries.iter().position(|p| p.token == token)?;
+        let pending = entries.remove(pos);
+        if entries.is_empty() {
+            self.pending_pre_start.remove(&id);
+        }
+        Some(pending)
     }
 
     /// Persist a per-program lifecycle event into the event history.
@@ -107,14 +165,18 @@ impl LifecycleController {
             .ok_or_else(|| anyhow::anyhow!("Program not found"))?;
 
         // Scheduled tasks with `max_concurrent > 1` may run several instances
-        // at once; everything else allows a single running instance.
+        // at once; everything else allows a single running instance. An
+        // in-flight `pre_start` hook reserves its slot too.
         let max_concurrent = config.max_concurrent_eff() as usize;
-        if registry.running_count(&id) >= max_concurrent {
+        let pending_starts = self.pending_pre_start_count(&id);
+        if registry.running_count(&id) + pending_starts >= max_concurrent {
             let msg = if config.cron.is_some() {
                 format!(
                     "Program is already running at max_concurrent={}",
                     config.max_concurrent_eff()
                 )
+            } else if pending_starts > 0 {
+                "Program is already starting".to_string()
             } else {
                 "Program is already running".to_string()
             };
@@ -334,9 +396,16 @@ impl LifecycleController {
         };
 
         // 5. [Hook] Before Start (Extension)
-        let extra_envs_from_ext = match self.extension.before_start(id, &config) {
-            Ok(envs) => envs,
-            Err(e) => {
+        // Run the plugin callback on the blocking pool (same as after_start /
+        // after_stop) instead of directly on an async worker thread.
+        let before_start_result = {
+            let ext = self.extension.clone();
+            let cfg_clone = config.clone();
+            tokio::task::spawn_blocking(move || ext.before_start(id, &cfg_clone)).await
+        };
+        let extra_envs_from_ext = match before_start_result {
+            Ok(Ok(envs)) => envs,
+            Ok(Err(e)) => {
                 let err_msg = format!("Extension blocked start: {}", e);
                 tracing::error!("{}", err_msg);
                 registry.startup_errors.insert(id, err_msg.clone());
@@ -363,10 +432,41 @@ impl LifecycleController {
 
                 return Err(anyhow::anyhow!("Extension blocked start"));
             }
+            Err(e) => {
+                let err_msg = format!("Extension panicked during before_start: {}", e);
+                tracing::error!("{}", err_msg);
+                registry.startup_errors.insert(id, err_msg.clone());
+                registry.crashed.insert(id);
+                self.record_event(id, &config.name, "process_fatal", err_msg.clone());
+
+                let _ = self.log_tx.send(WsMessage::StatusChange {
+                    id,
+                    status: ProcessStatus::Fatal,
+                    name: config.name.clone(),
+                });
+
+                let event = SystemEvent::ProcessFatal {
+                    program_id: id,
+                    program_name: config.name.clone(),
+                    pid: None,
+                    uptime_secs: 0,
+                    exit_code: None,
+                    signal: None,
+                    msg: err_msg,
+                    log_tail: None,
+                };
+                crate::event_hooks::emit(&self.extension, &self.config.event_hooks, event);
+
+                return Err(anyhow::anyhow!("Extension panicked during before_start"));
+            }
         };
 
         // 6. [Hook] Pre-Start Script (Shell)
+        // Run the hook in its own task so a slow script does not stall the
+        // manager actor (the hook itself is bounded by the hook timeout).
+        // `finish_pre_start` resumes the spawn when the hook reports back.
         if let Some(cmd) = &config.hooks.pre_start {
+            let hook_cmd = cmd.clone();
             let _ = self.log_tx.send(WsMessage::StatusChange {
                 id,
                 status: ProcessStatus::Starting,
@@ -377,45 +477,118 @@ impl LifecycleController {
                 envs.extend(ext.clone());
             }
 
-            use crate::hooks;
-            match hooks::run_hook(cmd, &envs).await {
-                Ok(true) => {
-                    tracing::info!("Pre-start hook passed for {}", config.name);
-                }
-                _ => {
-                    // false or Error
-                    tracing::error!("Pre-start hook failed for {}. Aborting start.", config.name);
-                    registry.crashed.insert(id);
-                    let _ = self.log_tx.send(WsMessage::StatusChange {
-                        id,
-                        status: ProcessStatus::Fatal,
-                        name: config.name.clone(),
-                    });
-                    registry
-                        .startup_errors
-                        .insert(id, "Pre-start hook failed".to_string());
-                    self.record_event(
-                        id,
-                        &config.name,
-                        "process_fatal",
-                        "Pre-start hook failed".to_string(),
-                    );
+            let token = self.next_hook_token;
+            self.next_hook_token = self.next_hook_token.wrapping_add(1);
+            self.pending_pre_start
+                .entry(id)
+                .or_default()
+                .push(PendingPreStart {
+                    token,
+                    retry_count,
+                    config,
+                    extra_envs: extra_envs_from_ext,
+                    stdout_log_config,
+                    stderr_log_config,
+                });
 
-                    let event = SystemEvent::ProcessFatal {
-                        program_id: id,
-                        program_name: config.name.clone(),
-                        pid: None,
-                        uptime_secs: 0,
-                        exit_code: None,
-                        signal: None,
-                        msg: "Pre-start hook failed".to_string(),
-                        log_tail: None,
-                    };
-                    crate::event_hooks::emit(&self.extension, &self.config.event_hooks, event);
-                    return Err(anyhow::anyhow!("Pre-start hook failed"));
-                }
-            }
+            let tx = self.tx_self.clone();
+            tokio::spawn(async move {
+                use crate::hooks;
+                let ok = matches!(hooks::run_hook(&hook_cmd, &envs).await, Ok(true));
+                let _ = tx.send(Command::PreStartHookDone { id, token, ok }).await;
+            });
+            return Ok(());
         }
+
+        let pending = PendingPreStart {
+            token: 0,
+            retry_count,
+            config,
+            extra_envs: extra_envs_from_ext,
+            stdout_log_config,
+            stderr_log_config,
+        };
+        self.spawn_after_pre_start(registry, id, pending).await
+    }
+
+    /// Finish the `pre_start` hook of a deferred spawn. Runs on the actor:
+    /// either reports the hook failure (marking the program Fatal) or resumes
+    /// the spawn with the state captured before the hook was offloaded.
+    pub async fn finish_pre_start(
+        &mut self,
+        registry: &mut ProcessRegistry,
+        id: Uuid,
+        token: u64,
+        ok: bool,
+    ) -> anyhow::Result<()> {
+        let pending = self
+            .take_pending_pre_start(id, token)
+            .ok_or_else(|| anyhow::anyhow!("Program start was cancelled"))?;
+        let config = pending.config.clone();
+
+        if !ok {
+            tracing::error!("Pre-start hook failed for {}. Aborting start.", config.name);
+            registry.crashed.insert(id);
+            let _ = self.log_tx.send(WsMessage::StatusChange {
+                id,
+                status: ProcessStatus::Fatal,
+                name: config.name.clone(),
+            });
+            registry
+                .startup_errors
+                .insert(id, "Pre-start hook failed".to_string());
+            self.record_event(
+                id,
+                &config.name,
+                "process_fatal",
+                "Pre-start hook failed".to_string(),
+            );
+
+            let event = SystemEvent::ProcessFatal {
+                program_id: id,
+                program_name: config.name.clone(),
+                pid: None,
+                uptime_secs: 0,
+                exit_code: None,
+                signal: None,
+                msg: "Pre-start hook failed".to_string(),
+                log_tail: None,
+            };
+            crate::event_hooks::emit(&self.extension, &self.config.event_hooks, event);
+            return Err(anyhow::anyhow!("Pre-start hook failed"));
+        }
+
+        if !registry.programs.contains_key(&id) {
+            return Err(anyhow::anyhow!(
+                "Program was removed before start completed"
+            ));
+        }
+        if registry.stopped_by_user.contains(&id) {
+            return Err(anyhow::anyhow!(
+                "Program was stopped before start completed"
+            ));
+        }
+
+        tracing::info!("Pre-start hook passed for {}", config.name);
+        self.spawn_after_pre_start(registry, id, pending).await
+    }
+
+    /// Resume a spawn once its `pre_start` hook has passed (or when no hook is
+    /// configured). Runs the process-spawn and registration steps.
+    async fn spawn_after_pre_start(
+        &mut self,
+        registry: &mut ProcessRegistry,
+        id: Uuid,
+        pending: PendingPreStart,
+    ) -> anyhow::Result<()> {
+        let PendingPreStart {
+            token: _,
+            retry_count,
+            config,
+            extra_envs: extra_envs_from_ext,
+            stdout_log_config,
+            stderr_log_config,
+        } = pending;
 
         tracing::info!("Starting program: {} (Retry: {})", config.name, retry_count);
         let _ = self.log_tx.send(WsMessage::StatusChange {
@@ -866,6 +1039,114 @@ impl LifecycleController {
         Ok(())
     }
 
+    /// Send the stop signal(s), notify the UI (`Stopping`) and arm the SIGKILL
+    /// escalation watchdog. Shared by the synchronous stop path and the
+    /// deferred `pre_stop` hook continuation.
+    async fn signal_stop_instances(
+        &mut self,
+        registry: &mut ProcessRegistry,
+        id: Uuid,
+        force: bool,
+        pids: Vec<u32>,
+    ) -> anyhow::Result<()> {
+        if pids.is_empty() {
+            return Ok(());
+        }
+        for pid in &pids {
+            if force {
+                tracing::warn!("Force stopping program group: {} (PGID: {})", id, pid);
+                if let Err(e) = signal::kill(Pid::from_raw(-(*pid as i32)), Signal::SIGKILL) {
+                    // Process not found; already exited — trigger cleanup
+                    if e == nix::errno::Errno::ESRCH {
+                        tracing::warn!(
+                            "Process {} (PGID {}) not found during force stop. Assuming exited.",
+                            id,
+                            pid
+                        );
+                        let _ = self
+                            .tx_self
+                            .send(Command::ProcessExited {
+                                id,
+                                pid: *pid,
+                                code: None,
+                                signal: None,
+                            })
+                            .await;
+                        continue;
+                    }
+                }
+            } else {
+                tracing::info!("Stopping program group: {} (PGID: {})", id, pid);
+                if let Err(e) = signal::kill(Pid::from_raw(-(*pid as i32)), Signal::SIGTERM) {
+                    // ESRCH on signal: treat as exited immediately, do not wait for timeout
+                    if e == nix::errno::Errno::ESRCH {
+                        tracing::warn!(
+                            "Process {} (PGID {}) not found during stop. Assuming exited.",
+                            id,
+                            pid
+                        );
+                        let _ = self
+                            .tx_self
+                            .send(Command::ProcessExited {
+                                id,
+                                pid: *pid,
+                                code: None,
+                                signal: None,
+                            })
+                            .await;
+                        continue;
+                    }
+                    return Err(e.into());
+                }
+            }
+        }
+
+        // Notify UI immediately: Stopping (not stuck on Healthy)
+        if let Some(config) = registry.programs.get(&id) {
+            let _ = self.log_tx.send(WsMessage::StatusChange {
+                id,
+                status: ProcessStatus::Stopping,
+                name: config.name.clone(),
+            });
+        }
+
+        // Start timeout watchdog (covers every signalled instance, not just
+        // the primary one).
+        let tx = self.tx_self.clone();
+        let timeout_sec = if force {
+            1
+        } else {
+            self.stop_timeout(registry, id)
+        };
+        let target_pids = pids;
+        tokio::spawn(async move {
+            tokio::time::sleep(tokio::time::Duration::from_secs(timeout_sec)).await;
+            let _ = tx.send(Command::CheckTimeoutKill { id, target_pids }).await;
+        });
+        Ok(())
+    }
+
+    /// Finish the offloaded `pre_stop` hook of a stop request: send the stop
+    /// signals to whatever instances are still running.
+    pub async fn finish_pre_stop(
+        &mut self,
+        registry: &mut ProcessRegistry,
+        id: Uuid,
+    ) -> anyhow::Result<()> {
+        let Some(force) = self.pending_pre_stop.remove(&id) else {
+            return Ok(()); // cancelled or escalated to a force stop
+        };
+        let pids: Vec<u32> = registry
+            .get_running_all(&id)
+            .iter()
+            .map(|s| s.pid)
+            .collect();
+        if pids.is_empty() {
+            return Ok(());
+        }
+        self.signal_stop_instances(registry, id, force, pids).await
+    }
+
     pub async fn stop_program(
         &mut self,
         registry: &mut ProcessRegistry,
@@ -896,92 +1177,63 @@ impl LifecycleController {
             }
         }
 
+        // A start still waiting on its `pre_start` hook has no runtime state
+        // yet: cancel the deferred spawn so it cannot resurrect the program.
+        let cancelled_start = self.cancel_pending_pre_start(&id);
+        if running_states.is_empty() && cancelled_start {
+            let name = registry
+                .programs
+                .get(&id)
+                .map(|c| c.name.clone())
+                .unwrap_or_default();
+            let _ = self.log_tx.send(WsMessage::StatusChange {
+                id,
+                status: ProcessStatus::Stopped,
+                name,
+            });
+            return Ok(());
+        }
+
         // Case 1: Running
         if let Some(primary_pid) = running_states.first().copied() {
-            // [Hook] Pre-Stop
-            if let Some(config) = registry.programs.get(&id)
-                && let Some(cmd) = &config.hooks.pre_stop
-            {
-                let envs = self.build_context(id, config, Some(primary_pid), None, None);
-                use crate::hooks;
-                tracing::info!("Executing pre-stop hook for {}", config.name);
-                let _ = hooks::run_hook(cmd, &envs).await;
-            }
-
-            for pid in &running_states {
-                // Send stop signal
-                if force {
-                    tracing::warn!("Force stopping program group: {} (PGID: {})", id, pid);
-                    if let Err(e) = signal::kill(Pid::from_raw(-(*pid as i32)), Signal::SIGKILL) {
-                        // Process not found; already exited — trigger cleanup
-                        if e == nix::errno::Errno::ESRCH {
-                            tracing::warn!(
-                                "Process {} (PGID {}) not found during force stop. Assuming exited.",
-                                id,
-                                pid
-                            );
-                            let _ = self
-                                .tx_self
-                                .send(Command::ProcessExited {
-                                    id,
-                                    pid: *pid,
-                                    code: None,
-                                    signal: None,
-                                })
-                                .await;
-                            continue;
-                        }
+            // [Hook] Pre-Stop — run off-actor; `finish_pre_stop` sends the
+            // signals once the hook finishes (bounded by the hook timeout).
+            let pre_stop = registry.programs.get(&id).and_then(|config| {
+                config
+                    .hooks
+                    .pre_stop
+                    .as_ref()
+                    .map(|cmd| (cmd.clone(), config.name.clone()))
+            });
+            if let Some((cmd, name)) = pre_stop {
+                if self.pending_pre_stop.contains_key(&id) {
+                    if !force {
+                        return Ok(()); // already waiting on pre_stop; do not re-signal
                     }
+                    // Force stop escalates immediately: drop the pending hook
+                    // and fall through to SIGKILL without waiting for the script.
+                    self.pending_pre_stop.remove(&id);
                 } else {
-                    tracing::info!("Stopping program group: {} (PGID: {})", id, pid);
-                    if let Err(e) = signal::kill(Pid::from_raw(-(*pid as i32)), Signal::SIGTERM) {
-                        // ESRCH on signal: treat as exited immediately, do not wait for timeout
-                        if e == nix::errno::Errno::ESRCH {
-                            tracing::warn!(
-                                "Process {} (PGID {}) not found during stop. Assuming exited.",
-                                id,
-                                pid
-                            );
-                            // Send ProcessExited to Manager for cleanup
-                            let _ = self
-                                .tx_self
-                                .send(Command::ProcessExited {
-                                    id,
-                                    pid: *pid,
-                                    code: None,
-                                    signal: None,
-                                })
-                                .await;
-                            continue;
+                    let envs = match registry.programs.get(&id) {
+                        Some(config) => {
+                            self.build_context(id, config, Some(primary_pid), None, None)
                         }
-                        return Err(e.into());
-                    }
+                        None => HashMap::new(),
+                    };
+                    tracing::info!("Executing pre-stop hook for {}", name);
+                    self.pending_pre_stop.insert(id, force);
+                    let tx = self.tx_self.clone();
+                    tokio::spawn(async move {
+                        use crate::hooks;
+                        let _ = hooks::run_hook(&cmd, &envs).await;
+                        let _ = tx.send(Command::PreStopHookDone { id }).await;
+                    });
+                    return Ok(());
                 }
             }
 
-            // Notify UI immediately: Stopping (not stuck on Healthy)
-            if let Some(config) = registry.programs.get(&id) {
-                let _ = self.log_tx.send(WsMessage::StatusChange {
-                    id,
-                    status: ProcessStatus::Stopping,
-                    name: config.name.clone(),
-                });
-            }
-
-            // Start timeout watchdog (covers every signalled instance, not
-            // just the primary one).
-            let tx = self.tx_self.clone();
-            let timeout_sec = if force {
-                1
-            } else {
-                self.stop_timeout(registry, id)
-            };
-            let target_pids = running_states.clone();
-
-            tokio::spawn(async move {
-                tokio::time::sleep(tokio::time::Duration::from_secs(timeout_sec)).await;
-                let _ = tx.send(Command::CheckTimeoutKill { id, target_pids }).await;
-            });
+            self.signal_stop_instances(registry, id, force, running_states)
+                .await?;
             return Ok(());
         }
 

@@ -150,6 +150,19 @@ pub enum Command {
         failure_detail: String,
     },
 
+    /// Sent by the offloaded `pre_start` hook task. `finish_pre_start` runs
+    /// the deferred spawn (or the hook-failure path) back inside the actor.
+    PreStartHookDone {
+        id: Uuid,
+        token: u64,
+        ok: bool,
+    },
+    /// Sent by the offloaded `pre_stop` hook task. Stop signals are sent on
+    /// completion so the actor stays free while the hook runs.
+    PreStopHookDone {
+        id: Uuid,
+    },
+
     // Declarative stack deployment
     ApplyStack {
         request: StackApplyRequest,
@@ -179,9 +192,10 @@ pub enum Command {
         reply: oneshot::Sender<anyhow::Result<()>>,
     },
 
-    // Batch resource metrics update (sent by Monitor)
+    // Batch resource metrics update (sent by Monitor), keyed by (program id, pid)
+    // so overlapping instances of the same scheduled task keep their own values.
     InternalMetricsUpdate {
-        metrics: HashMap<Uuid, (f32, u64)>,
+        metrics: HashMap<(Uuid, u32), (f32, u64)>,
     },
 
     // Cron tick

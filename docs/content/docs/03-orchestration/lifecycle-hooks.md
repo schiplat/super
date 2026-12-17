@@ -12,9 +12,9 @@ For reacting to **system-wide events** (crashes, recovery, daemon startup), see 
 
 | Hook | When it runs | Blocks start/stop? | Execution | Implemented |
 | :--- | :--- | :--- | :--- | :--- |
-| `pre_start` | After extension `before_start`, **before** `spawn` | **Yes** — non-zero exit aborts start; program → `Fatal` | Awaited (sync) | ✅ |
+| `pre_start` | After extension `before_start`, **before** `spawn` | **Yes** — non-zero exit aborts start; program → `Fatal` | Off-actor task (start waits for result) | ✅ |
 | `post_start` | After PID assigned, extension `after_start`, and `process_started` event | No | Async (`tokio::spawn`) | ✅ |
-| `pre_stop` | After user/API stop requested, **before** `SIGTERM` / `SIGKILL` | Delays signal until hook returns | Awaited (sync) | ✅ |
+| `pre_stop` | After user/API stop requested, **before** `SIGTERM` / `SIGKILL` | Delays signal until hook returns | Off-actor task (signals wait for result) | ✅ |
 | `post_stop` | After process has exited | No | Async (`tokio::spawn`) | ✅ |
 
 ### Execution details
@@ -23,6 +23,7 @@ For reacting to **system-wide events** (crashes, recovery, daemon startup), see 
 * Empty or whitespace-only commands are skipped.
 * Hook stdout/stderr inherit `superd`'s logging stream.
 * Each hook is capped at **30 seconds**; on timeout the whole process group (`sh` and any children) is killed and the hook counts as failed. A timed-out `pre_start` aborts the start (`process_fatal`); a timed-out `pre_stop` proceeds with the stop signal.
+* `pre_start` and `pre_stop` run in their own task rather than inline in the manager loop, so while a hook runs other programs' lifecycle work, API commands, and event handling continue. The start or stop still waits for the hook result before spawning / sending signals.
 * `pre_start` failure emits a `process_fatal` system event with message `"Pre-start hook failed"`.
 
 ## Configuration

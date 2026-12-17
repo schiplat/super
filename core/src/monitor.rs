@@ -1,6 +1,6 @@
 use crate::manager::Command;
 use common::{DiskPartitionStats, SystemStats};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, RwLock};
 use std::thread;
 use std::time::Duration;
@@ -13,7 +13,9 @@ use uuid::Uuid;
 
 /// Resource monitor: collects CPU/mem in a background thread and sends to Manager.
 pub struct ResourceMonitor {
-    pid_mapping: Arc<RwLock<HashMap<Uuid, i32>>>,
+    /// Every watched instance: program id → set of PIDs. Scheduled tasks with
+    /// `max_concurrent > 1` can have several live PIDs under one program id.
+    pid_mapping: Arc<RwLock<HashMap<Uuid, HashSet<u32>>>>,
     system_stats: Arc<RwLock<SystemStats>>,
 }
 
@@ -39,10 +41,24 @@ impl ResourceMonitor {
 
     pub fn watch(&self, id: Uuid, pid: u32) {
         if let Ok(mut map) = self.pid_mapping.write() {
-            map.insert(id, pid as i32);
+            map.entry(id).or_default().insert(pid);
         }
     }
 
+    /// Stop tracking one exited instance; drops the program entry when no
+    /// instances remain.
+    pub fn unwatch_pid(&self, id: &Uuid, pid: u32) {
+        if let Ok(mut map) = self.pid_mapping.write()
+            && let Some(pids) = map.get_mut(id)
+        {
+            pids.remove(&pid);
+            if pids.is_empty() {
+                map.remove(id);
+            }
+        }
+    }
+
+    /// Stop tracking every instance of a program.
     pub fn unwatch(&self, id: &Uuid) {
         if let Ok(mut map) = self.pid_mapping.write() {
             map.remove(id);
@@ -106,7 +122,7 @@ impl ResourceMonitor {
     }
 
     fn run_loop(
-        mapping: Arc<RwLock<HashMap<Uuid, i32>>>,
+        mapping: Arc<RwLock<HashMap<Uuid, HashSet<u32>>>>,
         system_stats: Arc<RwLock<SystemStats>>,
         tx: mpsc::Sender<Command>,
     ) {
@@ -154,9 +170,11 @@ impl ResourceMonitor {
                 };
             }
 
-            let targets: Vec<(Uuid, i32)> = {
+            let targets: Vec<(Uuid, u32)> = {
                 if let Ok(map) = mapping.read() {
-                    map.iter().map(|(id, pid)| (*id, *pid)).collect()
+                    map.iter()
+                        .flat_map(|(id, pids)| pids.iter().map(move |pid| (*id, *pid)))
+                        .collect()
                 } else {
                     vec![]
                 }
@@ -178,7 +196,7 @@ impl ResourceMonitor {
             for (id, raw_pid) in targets {
                 let pid = SysPid::from(raw_pid as usize);
                 if let Some(proc) = sys.process(pid) {
-                    updates.insert(id, (proc.cpu_usage(), proc.memory()));
+                    updates.insert((id, raw_pid), (proc.cpu_usage(), proc.memory()));
                 }
             }
 
