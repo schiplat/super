@@ -311,7 +311,7 @@ def verify(secret: str, body: bytes, header: str) -> bool:
 
 ## Custom Templates
 
-For advanced use cases, override the default payload with a Handlebars template (`conf/notify.toml`):
+For advanced use cases, override the default payload with a Handlebars template (`conf/notify.toml`, or the **Advanced → Custom template** field in the dashboard Webhook dialog). The template is compiled and validated on save, so syntax errors return `400` instead of failing at delivery time.
 
 ```toml
 # notify.toml
@@ -419,7 +419,7 @@ Sensitive fields (`secret`, `token`, `key`, `authorization`, etc.) are automatic
 
 ### Update configuration
 
-Saving validates the whole config before writing: channel IDs must be unique and non-empty, names/types must be non-empty, `delivery_keep_days` must be `0–3650`, and webhook targets must pass the [webhook URL policy](#webhook-url-policy). Invalid input returns `400` and leaves `conf/notify.toml` untouched.
+Saving validates the whole config before writing: channel IDs must be unique and non-empty, names/types must be non-empty, custom Handlebars templates must compile, `delivery_keep_days` must be `0–3650`, and webhook targets must pass the [webhook URL policy](#webhook-url-policy). Invalid input returns `400` and leaves `conf/notify.toml` untouched.
 
 A masked placeholder (`********`) echoed back from a read keeps the stored secret, so Operator edits never clobber credentials. Every successful save is recorded in the core operation audit (`logs/audit.jsonl`) as an HTTP mutation and in `logs/notify.log` with the actor and channel count (never secret values).
 
@@ -808,7 +808,7 @@ delivery_keep_days = 14                 # 0 = never prune; default 14 (max 3650)
 delivery_db = "data/notify_delivery.db" # relative to SUPER_ROOT
 ```
 
-`delivery_keep_days` can also be edited inline from the **Delivery** page footer (Admin/Operator) and takes effect on the next reload. `delivery_db` is file-managed (change it in `conf/notify.toml` and reload).
+`delivery_keep_days` can also be edited inline from the **Delivery** page footer (Admin/Operator) and takes effect on the next reload. `delivery_db` is file-managed — the **Delivery** page shows the active path read-only; change it in `conf/notify.toml` and reload.
 
 | Outcome | Meaning |
 |---------|---------|

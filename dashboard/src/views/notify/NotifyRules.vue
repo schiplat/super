@@ -4,7 +4,7 @@ import { useAuthStore } from '@/stores/auth';
 import UiButton from '@/components/ui/UiButton.vue';
 import UiDialog from '@/components/ui/UiDialog.vue';
 import { alertDialog, confirmDialog } from '@/lib/app-dialog';
-import { ref, onMounted, onUnmounted, computed, inject, type Ref } from 'vue';
+import { ref, onMounted, onUnmounted, computed, inject, watch, type Ref } from 'vue';
 import {
   Trash2, Pencil, Shield, ExternalLink, ArrowRight, Plus, Search, AlertTriangle, Lock,
 } from 'lucide-vue-next';
@@ -114,12 +114,19 @@ async function fetchConfig(showSpinner: boolean) {
   }
 }
 
+// React to the profile loading after mount (hard refresh): setting the header
+// action once in onMounted would leave the button missing for Admin/Operator.
+watch(
+  canEdit,
+  (editable) => {
+    if (headerAction) {
+      headerAction.value = editable ? { label: 'New Rule', onClick: openCreate } : null;
+    }
+  },
+  { immediate: true },
+);
+
 onMounted(async () => {
-  if (headerAction) {
-    headerAction.value = canEdit.value
-      ? { label: 'New Rule', onClick: openCreate }
-      : null;
-  }
   await fetchConfig(true);
 });
 

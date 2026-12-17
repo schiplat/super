@@ -28,6 +28,7 @@ const keepDaysDraft = ref(14);
 const savingKeepDays = ref(false);
 
 const channels = ref<{ id: string; name: string }[]>([]);
+const deliveryDb = ref('');
 
 const deliveryLoading = ref(false);
 const deliveries = ref<DeliveryRecord[]>([]);
@@ -227,8 +228,11 @@ onMounted(async () => {
   if (headerAction) headerAction.value = null;
   try {
     const cfgRes = await apiClient.get<NotificationConfig>('/api/v1/system/notify').catch(() => null);
-    if (cfgRes?.data?.channels) {
-      channels.value = cfgRes.data.channels.map(ch => ({ id: ch.id, name: ch.name || ch.id.slice(0, 8) }));
+    if (cfgRes?.data) {
+      deliveryDb.value = cfgRes.data.delivery_db || '';
+      if (cfgRes.data.channels) {
+        channels.value = cfgRes.data.channels.map(ch => ({ id: ch.id, name: ch.name || ch.id.slice(0, 8) }));
+      }
     }
   } catch (e) {
     console.error(e);
@@ -573,6 +577,13 @@ onUnmounted(() => {
           <ChevronRight class="w-3.5 h-3.5" />
         </button>
       </div>
+    </div>
+
+    <!-- Storage location (file-managed) -->
+    <div class="flex flex-wrap items-center gap-x-1.5 gap-y-1 border-t border-border/40 px-5 py-2.5 text-xs text-muted-foreground">
+      <span>Database</span>
+      <span class="break-all font-mono text-foreground/75">{{ deliveryDb || '—' }}</span>
+      <span class="text-muted-foreground/70">· file-managed in conf/notify.toml</span>
     </div>
   </div>
 </template>

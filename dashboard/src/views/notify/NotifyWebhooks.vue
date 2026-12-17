@@ -5,7 +5,7 @@ import UiSwitch from '@/components/ui/UiSwitch.vue';
 import UiButton from '@/components/ui/UiButton.vue';
 import UiDialog from '@/components/ui/UiDialog.vue';
 import { alertDialog, confirmDialog } from '@/lib/app-dialog';
-import { ref, onMounted, onUnmounted, computed, inject, type Ref } from 'vue';
+import { ref, onMounted, onUnmounted, computed, inject, watch, type Ref } from 'vue';
 import {
   Bell, Search, Send, Pencil, Trash2, ExternalLink,
   Link as LinkIcon, Lock, Plus, Zap, Timer, Layers,
@@ -23,6 +23,8 @@ const headerAction = inject<Ref<NotifyHeaderAction>>('notifyHeaderAction');
 const counts = inject<NotifyCounts | null>('notifyCounts', null);
 
 const EVENT_OPTIONS = TRIGGER_OPTIONS.filter(t => t.value !== '*');
+
+const templateHint = '{{ json_quote rendered_markdown }}';
 
 const DEFAULT_COOLDOWN_SECS = 60;
 const DEFAULT_WINDOW_SECS = 30;
@@ -86,6 +88,7 @@ function normalizeChannel(ch: ChannelConfig): ChannelConfig {
   out.triggers = Array.isArray(out.triggers) ? out.triggers : [];
   out.config = out.config || { url: '', headers: {} };
   out.config.headers = out.config.headers || {};
+  out.template = out.template ?? null;
   ensureStrategyDefaults(out);
   return out;
 }
@@ -100,6 +103,7 @@ function blankChannel(): ChannelConfig {
     cooldown_secs: 0,
     strategy: { mode: 'immediate' },
     config: { url: '', headers: {} },
+    template: null,
   };
 }
 
@@ -120,6 +124,12 @@ const stats = ref<NotifyStats>({ success: 0, failed: 0, suppressed: 0, snapshots
 
 const typeInfo = computed(() => getTypeInfo(form.value.type));
 const strategyMode = computed(() => form.value.strategy?.mode || 'immediate');
+const templateDraft = computed({
+  get: () => form.value.template ?? '',
+  set: (value: string) => {
+    form.value.template = value.trim() ? value : null;
+  },
+});
 
 function syncCounts() {
   if (!counts) return;
@@ -197,12 +207,20 @@ async function fetchConfig(showSpinner: boolean) {
   }
 }
 
+// Keep the header action in sync with the resolved role: on a hard refresh the
+// profile loads after this page mounts, so setting it once in onMounted misses
+// Admin/Operator and the Create button never appears.
+watch(
+  canEdit,
+  (editable) => {
+    if (headerAction) {
+      headerAction.value = editable ? { label: 'New Webhook', onClick: openCreate } : null;
+    }
+  },
+  { immediate: true },
+);
+
 onMounted(async () => {
-  if (headerAction) {
-    headerAction.value = canEdit.value
-      ? { label: 'New Webhook', onClick: openCreate }
-      : null;
-  }
   await fetchConfig(true);
 });
 
@@ -670,6 +688,34 @@ async function removeChannel(ch: ChannelConfig) {
             <UiSwitch v-model="form.include_log_tail" />
             <span class="text-[13px]">Attach log tail <span class="text-[11px] text-muted-foreground">(last 2KB stderr)</span></span>
           </label>
+        </section>
+
+        <!-- Advanced: custom body template -->
+        <section>
+          <h4 class="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">Advanced</h4>
+          <div class="space-y-1.5">
+            <label for="wh-template" class="flex items-center gap-1.5 text-xs text-muted-foreground">
+              Custom template
+              <span class="text-[11px] text-muted-foreground/60">Handlebars · optional</span>
+            </label>
+            <textarea
+              id="wh-template"
+              v-model="templateDraft"
+              rows="5"
+              spellcheck="false"
+              placeholder="Leave empty to use the platform preset / default envelope"
+              class="field-control min-h-[112px] w-full resize-y !text-xs font-mono leading-relaxed"
+            />
+            <p class="text-[11px] leading-relaxed text-muted-foreground/75">
+              Overrides the request body for this channel. Available variables:
+              <code class="font-mono">payload</code>,
+              <code class="font-mono">rendered_markdown</code>,
+              <code class="font-mono">rendered_summary</code>,
+              <code class="font-mono">system_hostname</code>,
+              <code class="font-mono">system_version</code>;
+              use <code class="font-mono">{{ templateHint }}</code> inside JSON strings.
+            </p>
+          </div>
         </section>
 
         <!-- Delivery strategy -->

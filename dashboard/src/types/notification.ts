@@ -18,6 +18,10 @@ export interface ChannelConfig {
   triggers: string[];
   include_log_tail: boolean;
   config: WebhookConfig;
+  /** Optional custom Handlebars request-body template (overrides platform preset). */
+  template?: string | null;
+  /** Legacy explicit preset name; preserved but not edited in the UI. */
+  preset?: string | null;
 
   /** Deprecated — use strategy instead */
   cooldown_secs: number;
