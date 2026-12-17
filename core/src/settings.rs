@@ -699,9 +699,9 @@ impl SettingsStore {
 }
 
 fn build_read_only(config: &ServerConfig) -> Vec<ReadOnlyItem> {
-    const RESTART: &str = "Restart";
-    const HIDDEN_RESTART: &str = "Hidden · restart";
-    const RELOAD: &str = "Reload";
+    const RESTART: &str = "Restart required";
+    const HIDDEN_RESTART: &str = "Hidden · restart required";
+    const RELOAD: &str = "Reload required";
     let item = |key: &str, value: String, note: &str| ReadOnlyItem {
         key: key.to_string(),
         value,
