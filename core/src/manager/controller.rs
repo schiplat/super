@@ -30,6 +30,11 @@ pub struct LifecycleController {
     // External component references
     pub monitor: Arc<ResourceMonitor>,
 
+    /// Persisted event-history writer (same queue as the manager), so
+    /// startup failures (spawn / pre-start hook / extension) land in
+    /// `super events` and the UI Events timeline, not only in hooks/notify.
+    pub event_tx: mpsc::Sender<common::ProgramEventRecord>,
+
     // Internal flapping tracker
     pub tracker: FlappingTracker,
 }
@@ -41,6 +46,7 @@ impl LifecycleController {
         log_tx: broadcast::Sender<WsMessage>,
         extension: Arc<dyn Extension>,
         monitor: Arc<ResourceMonitor>,
+        event_tx: mpsc::Sender<common::ProgramEventRecord>,
     ) -> Self {
         Self {
             config,
@@ -48,8 +54,27 @@ impl LifecycleController {
             log_tx,
             extension,
             monitor,
+            event_tx,
             tracker: FlappingTracker::new(),
         }
+    }
+
+    /// Persist a per-program lifecycle event into the event history.
+    fn record_event(&self, id: Uuid, name: &str, event: &str, msg: String) {
+        let now_ms = chrono::Utc::now().timestamp_millis() as u64;
+        let record = common::ProgramEventRecord {
+            ts: now_ms / 1000,
+            ts_ms: now_ms,
+            program_id: Some(id),
+            program_name: Some(name.to_string()),
+            event: event.to_string(),
+            exit_code: None,
+            signal: None,
+            retry_count: None,
+            duration_secs: None,
+            msg,
+        };
+        let _ = self.event_tx.try_send(record);
     }
 
     /// Delay before the synthetic "Healthy" signal when no live probe is configured.
@@ -241,6 +266,7 @@ impl LifecycleController {
                     self.config.server.flapping_window
                 );
                 registry.startup_errors.insert(id, err_msg.clone());
+                self.record_event(id, &program_name, "process_fatal", err_msg.clone());
 
                 registry.mark_dirty();
 
@@ -284,6 +310,7 @@ impl LifecycleController {
                 tracing::error!("{}", err_msg);
                 registry.startup_errors.insert(id, err_msg.clone());
                 registry.crashed.insert(id);
+                self.record_event(id, &config.name, "process_fatal", err_msg.clone());
 
                 let _ = self.log_tx.send(WsMessage::StatusChange {
                     id,
@@ -336,6 +363,12 @@ impl LifecycleController {
                     registry
                         .startup_errors
                         .insert(id, "Pre-start hook failed".to_string());
+                    self.record_event(
+                        id,
+                        &config.name,
+                        "process_fatal",
+                        "Pre-start hook failed".to_string(),
+                    );
 
                     let event = SystemEvent::ProcessFatal {
                         program_id: id,
@@ -373,6 +406,7 @@ impl LifecycleController {
                 tracing::error!("Program {} failed to spawn: {}", config.name, err_msg);
                 registry.startup_errors.insert(id, err_msg.clone());
                 registry.crashed.insert(id);
+                self.record_event(id, &config.name, "process_fatal", err_msg.clone());
 
                 let _ = self.log_tx.send(WsMessage::StatusChange {
                     id,
@@ -419,6 +453,7 @@ impl LifecycleController {
 
                 registry.startup_errors.insert(id, err_msg.clone());
                 registry.crashed.insert(id);
+                self.record_event(id, &config.name, "process_fatal", err_msg.clone());
 
                 let _ = self.log_tx.send(WsMessage::StatusChange {
                     id,
@@ -441,10 +476,13 @@ impl LifecycleController {
                 return Err(anyhow::anyhow!("Extension blocked startup (Strict Policy)"));
             }
             Err(e) => {
-                tracing::error!("Extension thread panic: {}", e);
+                let err_msg = format!("Extension panic during startup: {}", e);
+                tracing::error!("{}", err_msg);
                 let _ = child.start_kill();
                 let _ = child.wait().await;
                 registry.crashed.insert(id);
+                registry.startup_errors.insert(id, err_msg.clone());
+                self.record_event(id, &config.name, "process_fatal", err_msg);
                 return Err(anyhow::anyhow!("Extension panic during startup"));
             }
             Ok(Ok(_)) => {
@@ -468,6 +506,12 @@ impl LifecycleController {
                 program_name: config.name.clone(),
                 pid,
             },
+        );
+        self.record_event(
+            id,
+            &config.name,
+            "process_started",
+            format!("Process started (PID {pid})"),
         );
 
         // 11. [Hook] Post-Start (Script)

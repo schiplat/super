@@ -85,6 +85,14 @@ const isHealthCheckError = computed(() => {
   return !!(fromDetail || fromSummary) && !((detailData.value as any)?.last_error || (summaryData.value as any)?.last_error);
 });
 
+// Failures before the child process exists (spawn / pre-start hook / extension
+// / flapping) have no stdout/stderr log file — point the user at Events instead.
+const isStartupError = computed(() => {
+  if (isHealthCheckError.value) return false;
+  const err = String((detailData.value as any)?.last_error || (summaryData.value as any)?.last_error || '');
+  return /^(Spawn failed|Pre-start hook failed|Extension blocked|Extension failed|Extension panic|FLAPPING DETECTED)/.test(err);
+});
+
 const fullCommand = computed(() => {
   if (!detailData.value) return ''; const cfg = detailData.value.config; return [cfg.command, ...cfg.args].join(' ');
 });
@@ -287,7 +295,11 @@ async function fetchHistory(id: string) {
       const fallback = await apiClient.get<ProgramLogsResponse>(API_PATHS.PROGRAMS.LOGS(id, historyLines.value));
       logs = fallback.data.logs; if (logs.length > 0) historyHint.value = 'No stderr file captured; showing stdout + stderr.';
     }
-    historyContent.value = logs.length ? logs.map((f) => (logs.length > 1 ? `--- ${f.source} ---\n${f.content}` : f.content)).join('\n\n') : '(no log files on disk yet)';
+    historyContent.value = logs.length
+      ? logs.map((f) => (logs.length > 1 ? `--- ${f.source} ---\n${f.content}` : f.content)).join('\n\n')
+      : (isStartupError.value
+        ? '(program never started — no stdout/stderr log was created; see Events below)'
+        : '(no log files on disk yet)');
   } catch (e) { historyError.value = 'Failed to load historical logs'; historyContent.value = ''; console.error(e); }
   finally { historyLoading.value = false; }
 }
@@ -516,9 +528,10 @@ function formatUptime(sec?: number): string {
                 <p class="text-xs mt-1 font-mono break-words leading-relaxed select-text" :class="isHealthCheckError ? 'text-warning/80' : 'text-destructive/80'">{{ currentError }}</p>
                 <p class="text-xs mt-2 text-muted-foreground">
                   <template v-if="isHealthCheckError">Check <strong>Configuration → health_check</strong>. Use the button below to open stderr file history.</template>
+                  <template v-else-if="isStartupError">The process never started, so no stdout/stderr log was created. The failure is recorded in Events below.</template>
                   <template v-else>superd keeps only the most recent error in memory. Use file logs below for full history.</template>
                 </p>
-                <button type="button" class="inline-flex items-center gap-1 mt-2 px-2.5 py-1 rounded-[6px] text-xs font-medium border transition-colors" :class="isHealthCheckError ? 'border-warning/30 text-warning hover:bg-warning/10' : 'border-destructive/30 text-destructive hover:bg-destructive/10'" @click="viewErrorLogs">
+                <button v-if="!isStartupError" type="button" class="inline-flex items-center gap-1 mt-2 px-2.5 py-1 rounded-[6px] text-xs font-medium border transition-colors" :class="isHealthCheckError ? 'border-warning/30 text-warning hover:bg-warning/10' : 'border-destructive/30 text-destructive hover:bg-destructive/10'" @click="viewErrorLogs">
                   {{ isHealthCheckError ? 'View stderr diagnostics' : 'View file log history' }}
                 </button>
               </div>

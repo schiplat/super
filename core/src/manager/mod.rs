@@ -268,6 +268,7 @@ impl Manager {
             log_tx.clone(),
             extension.clone(),
             monitor.clone(),
+            event_tx.clone(),
         );
 
         Ok(Self {

@@ -13,6 +13,7 @@ fn test_stopsecs_fallback_to_server_default() {
     let mut server = ServerConfig::default();
     server.server.shutdown_timeout = 42;
 
+    let (event_tx, _event_rx) = mpsc::channel(16);
     let controller = LifecycleController::new(
         server,
         tx,
@@ -22,6 +23,7 @@ fn test_stopsecs_fallback_to_server_default() {
             super_core::monitor::ResourceMonitor::new(mpsc::channel(1).0)
                 .expect("ResourceMonitor::new should not fail"),
         ),
+        event_tx,
     );
 
     let id = Uuid::new_v4();
