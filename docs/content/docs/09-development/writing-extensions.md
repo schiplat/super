@@ -39,13 +39,13 @@ pub trait Extension: Send + Sync {
 
 | Hook | Timing | Notes |
 | :--- | :--- | :--- |
-| `before_start` | Before a process is spawned | Returned vars are merged into the program environment. Returning `Err` **aborts the start** and marks the program `Fatal` with your error message. |
+| `before_start` | Before a process is spawned (blocking thread) | Returned vars are merged into the program environment. Returning `Err` **aborts the start** and marks the program `Fatal` with your error message. |
 | `after_start` | Immediately after the PID is assigned (blocking thread) | Apply post-spawn work (e.g. cgroup limits, process tuning). **Fail-secure:** returning `Err` kills the just-started child immediately and marks the program `Fatal`. |
 | `before_stop` | — | **Reserved; not currently invoked by the host.** Do not rely on it. For stop-adjacent reactions, use the per-program `pre_stop` [lifecycle hook](/docs/03-orchestration/lifecycle-hooks) (runs before the stop signal), or observe related lifecycle events such as `process_fatal` / `process_backoff` in `on_event`. |
 | `after_stop` | Every process exit (`handle_exited`) **and** program removal from the registry; fire-and-forget on a blocking thread | Cleanup and resource release (e.g. the licensed `isolation` plugin removes the program's cgroup here). Errors are swallowed on the exit path, logged on removal. |
 | `on_event` | On any system event, synchronously on the event path | Observe start / stop / crash events; the callback is synchronous (no `Result`) — keep it fast, enqueue heavy work. See [System Events](/docs/03-orchestration/events/types). |
 | `on_reload` | When the host reloads configuration | Errors are logged, not fatal. |
-| `on_update` | When a config update changes a program's `resource_limits` | `pid` is `Some` while the program is running, so the extension can re-apply limits live. |
+| `on_update` | When a config update changes a program's `resource_limits` (blocking thread) | `pid` is `Some` while the program is running, so the extension can re-apply limits live. |
 | `on_shutdown` | During graceful host shutdown | Runs before the final shutdown event is emitted. |
 | `collect_metrics` | When `/metrics` is scraped | Output (Prometheus text format) is appended under `# --- Extension Metrics ---`. |
 | `supports_resource_limits` | Advertised to the host | Return `true` only when your extension actually enforces `ProgramConfig::resource_limits`. Without a supporting extension, `resource_limits` values are stored but **not enforced** (the host logs a warning when they are set). |

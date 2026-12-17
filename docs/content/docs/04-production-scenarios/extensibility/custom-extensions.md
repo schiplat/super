@@ -18,11 +18,11 @@ Every hook has a default implementation; implement only what you need. Behavior 
 
 | Hook | When it fires | Semantics |
 | :--- | :--- | :--- |
-| `before_start` | Before the process is spawned | Returned vars are merged into the child environment. Returning `Err` **blocks the start** — the program is marked `Fatal` with your error message, visible in `super list` and the event ledger. |
+| `before_start` | Before the process is spawned (runs on a blocking thread) | Returned vars are merged into the child environment. Returning `Err` **blocks the start** — the program is marked `Fatal` with your error message, visible in `super list` and the event ledger. |
 | `after_start` | Immediately after spawn, once the PID exists (runs on a blocking thread) | `Err` is **fail-secure**: the just-started child is killed immediately and the program marked `Fatal`. Return `Ok` unless setup genuinely failed. |
 | `after_stop` | Every process exit **and** program removal (fire-and-forget, blocking thread) | Cleanup of per-program resources (e.g. the licensed `isolation` plugin removes the cgroup here). |
 | `on_event` | On every system event, synchronously on the event path | No `Result` — cannot fail the operation. Keep the handler fast: record/enqueue and let a background thread do heavy work. |
-| `on_update` | A config update that changes a program's `resource_limits` | `Err` fails the update. `pid` is `Some` while the program is running, so limits can be re-applied live. |
+| `on_update` | A config update that changes a program's `resource_limits` (runs on a blocking thread) | `Err` fails the update. `pid` is `Some` while the program is running, so limits can be re-applied live. |
 | `on_reload` | Host configuration reload | `Err` is logged, not fatal. |
 | `on_shutdown` | Graceful daemon shutdown, before the final `system_shutdown` event | `Err` is logged, not fatal. |
 | `collect_metrics` | Each `/metrics` scrape | Returned text (Prometheus format) is appended under `# --- Extension Metrics ---`. |

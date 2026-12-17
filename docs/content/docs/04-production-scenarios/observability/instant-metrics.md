@@ -36,6 +36,8 @@ super_process_uptime_seconds{id="...",name="api-server",group="backend"} 1200
 super_process_restart_count{id="...",name="api-server",group="backend"} 0
 ```
 
+For scheduled tasks running with `max_concurrent > 1`, CPU and memory are sampled per PID and `super_process_cpu_percent` / `super_process_memory_bytes` report the **sum across all running instances** of the program; `super_process_up` is `1` while at least one instance is running.
+
 ## Integrating with Prometheus
 
 Add Super to your `prometheus.yml` scrape configs.

@@ -320,9 +320,9 @@ Per-program lifecycle shell hooks. Full behavior table: [Lifecycle Hooks](/docs/
 
 | Key | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `pre_start` | string | — | Run before spawn; non-zero exit or 30 s timeout aborts start. |
+| `pre_start` | string | — | Run before spawn (off-actor task; the start waits for it); non-zero exit or 30 s timeout aborts start. |
 | `post_start` | string | — | Run after PID assigned (async, 30 s cap). |
-| `pre_stop` | string | — | Run before stop signal (sync, 30 s cap). |
+| `pre_stop` | string | — | Run before stop signal (off-actor task; signals wait for it, 30 s cap). |
 | `post_stop` | string | — | Run after process exits (async, 30 s cap). |
 
 ### `health_check`

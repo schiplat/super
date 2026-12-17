@@ -155,6 +155,8 @@ When a firing arrives and fewer than `max_concurrent` instances are running, it 
 * `queue` — enqueue it (bounded by `max_queued`).
 * `kill` — terminate the oldest instance and enqueue the new one.
 
+Each overlapping instance has its own PID, health-check state, and CPU/memory sample. `super status` / the dashboard show the primary PID with the summed CPU/memory of all running instances, and the program reports `Stopped` only after its last instance exits.
+
 ### Bounded queue
 
 Queued firings are capped by `max_queued` (default `100`, `0` means the default). When the queue is full, new firings are **dropped** and a `queue_full` event is recorded on the program's event history — visible via `super events`. This keeps a straggling long-running task from accumulating an unbounded backlog. Example: `conf/conf.d/db-backup.json`:
