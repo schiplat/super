@@ -34,8 +34,13 @@ The instance root is resolved from `SUPER_ROOT` first, then the binary's directo
 | `conf/super.toml` | Daemon settings (this file) |
 | `conf/notify.toml` | Licensed notify plugin config (optional) |
 | `data/` | Persisted registry / auth state |
+| `data/snapshot.json` | Program registry snapshot (owner-only; restored on start). |
+| `data/events.db` | SQLite process event history (+ `-wal` / `-shm` sidecars, kept owner-only). |
 | `data/auth.db` | SSO config, sessions, named API tokens (`su_…`), `auth_secret_disabled` (`auth_settings`), auth audit events. |
+| `data/auth_secret.generated` | Generated ephemeral admin secret when a placeholder/none is configured (`0600`). |
 | `data/settings.json` | Web-managed runtime setting overrides (owner-only, `0600`; created on first save). See [Runtime settings](#runtime-settings-web-managed). |
+| `data/branding/` | Custom sidebar logo (`logo.<ext>` + `logo.meta.json`), managed by Settings → Branding. |
+| `data/notify_delivery.db` | 💎 Licensed `notify` delivery history (SQLite; path configurable via `delivery_db` in `conf/notify.toml`). |
 | `logs/` | Daemon (`app.log`), operation audit (`audit.jsonl`, legacy `audit.log` mirror, rotated `audit.jsonl.*`), and child process logs |
 | `run/` | Runtime files; default pidfile `run/superd.pid` when self-daemonizing |
 | `plugins/` | Licensed `.so` / `.dylib` libraries |

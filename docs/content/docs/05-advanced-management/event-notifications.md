@@ -12,7 +12,7 @@ description: "Real-time alerts via Webhooks and IM, with storm suppression (cool
 Super acts as an intelligent observer. Instead of just logging errors, it can actively push events to external systems like Slack, Microsoft Teams, or your company's internal IM tools.
 
 > [!TIP] Production alerting without notification storms
-> A flapping process can generate dozens of alerts per minute. The licensed **`notify`** plugin includes **[Storm Suppression](#storm-suppression)** — per-channel **delivery strategies** (`immediate`, `cooldown`, `batch`) plus global **inhibition rules** (When → Mute targets → For) so related events do not flood every webhook. Configure in `conf/notify.toml` or the Dashboard **Notification Settings** pages (built into the shell whenever the `notify` plugin is loaded — see [Dashboard](/docs/02-essentials/web-ui)); changes apply on `super reload`.
+> A flapping process can generate dozens of alerts per minute. The licensed **`notify`** plugin includes **[Storm Suppression](#storm-suppression)** — per-channel **delivery strategies** (`immediate`, `cooldown`, `batch`) plus global **inhibition rules** (When → Mute targets → For) so related events do not flood every webhook. Configure in `conf/notify.toml` or the Dashboard **Settings → Notifications** pages (built into the shell whenever the `notify` plugin is loaded — see [Dashboard](/docs/02-essentials/web-ui)); changes apply on `super reload`.
 
 ## Configuration
 
@@ -30,6 +30,8 @@ $SUPER_ROOT/
 ├── conf/
 │   ├── super.toml       # Main daemon config
 │   └── notify.toml      # Webhooks + inhibition rules (this file)
+├── data/
+│   └── notify_delivery.db  # Delivery history (SQLite, default path)
 ├── run/                 # Optional pidfile when using superd --daemon
 ├── plugins/
 │   └── notify.so        # Required plugin
@@ -407,6 +409,8 @@ When multiple template sources exist, Super resolves in this order:
 1. `template` field (explicit custom template)
 2. `type` preset (e.g., `type = "slack"`)
 3. Default Super envelope
+
+Per-channel templates apply to per-event deliveries; a **batch** flush sends the fixed `batch_summary` envelope documented under [Batch in Detail](#batch-in-detail) instead of rendering the channel template.
 
 ---
 
@@ -843,7 +847,7 @@ delivery_db = "data/notify_delivery.db" # relative to SUPER_ROOT
 | `cooldown` | Channel cooldown skipped the send |
 | `inhibited` | Global inhibition skipped the event (one row; see `detail` for `rule_id`) |
 
-Browse and filter in the dashboard: **Notification Settings → Delivery** (`/settings/notify/delivery`). Outcome chips (OK / Fail / Cooldown / Inhibited) toggle filters; table columns are sortable. Or query the API:
+Browse and filter in the dashboard: **Settings → Notifications → Delivery** (`/settings/notify/delivery`). Outcome chips (OK / Fail / Cooldown / Inhibited) toggle filters; table columns are sortable. Or query the API:
 
 ```bash
 curl -H "Authorization: Bearer $TOKEN" \

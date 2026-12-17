@@ -455,7 +455,7 @@ super shutdown
 ```
 
 ### `doctor`
-One-shot diagnostics: config check (`super check` output), daemon health, license status, the embedded **root key** id, and local `[server].daemon` / pidfile hints (systemd conflict, stale pidfile). See [Troubleshooting license verification](/docs/02-essentials/authentication#troubleshooting-license-verification).
+One-shot diagnostics: config check (`super check` output), daemon health, license status, the embedded **root key** id, and local `[server].daemon` / pidfile hints (systemd conflict, stale pidfile). It also runs a **Permissions** audit over credential-bearing paths — `conf/super.toml` (when a live `auth_secret` is set), `data/snapshot.json`, `events.db` and its `-wal`/`-shm` sidecars, `data/auth.db`, `data/settings.json`, `conf/notify.toml` and `.bak`, `audit.jsonl*` / `audit.log*` and `[audit].hmac_key_file`, the generated admin secret, `plugins/*`, `run/` and the Unix socket, plus `~/.super/cli.json`. It only reports with `chmod` hints (group/other read → warning, group write → warning, world write → error and a non-zero exit); it never rewrites file modes. See [Troubleshooting license verification](/docs/02-essentials/authentication#troubleshooting-license-verification).
 
 ```bash
 super doctor
@@ -527,8 +527,37 @@ export SUPER_TOKEN=su_...
 | :--- | :--- | :--- | :--- |
 | `super login <secret> --url <URL>` | string | configured server | Server URL saved with the credentials; pins subsequent commands to that endpoint |
 | `super token create --role <ROLE>` | enum | `operator` | Token role: `viewer`, `operator`, or `admin` |
+| `super token create --expires <DAYS>` | int | no expiry | Expire the token after N days (`expires_at` is sent as Unix seconds) |
 
-`auth_secret` stays usable by default; Admins may explicitly disable it after creating an Admin token (Dashboard, or `POST /api/v1/auth/secret/disable`). Token **renewal** (`POST /api/v1/auth/tokens/{id}/renew`) and expiry are available via the Dashboard and the HTTP API. See [Optional: disable auth_secret](/docs/02-essentials/authentication#optional-disable-auth_secret).
+CLI-created tokens have `purpose = "automation"` (CLI/CI); create a `personal` token from **Settings → API Tokens** or `POST /api/v1/auth/tokens` with `"purpose":"personal"` for dashboard sign-in. An Admin can change a live token's role from the dashboard or `PUT /api/v1/auth/tokens/{id}` (`{"role":"…"}`); the CLI has no role-change subcommand.
+
+`auth_secret` stays usable by default; Admins may explicitly disable it after creating an Admin token (Dashboard, or `POST /api/v1/auth/secret/disable`). Token **renewal** (`POST /api/v1/auth/tokens/{id}/renew`), role changes, and expiry are available via the Dashboard and the HTTP API. See [Optional: disable auth_secret](/docs/02-essentials/authentication#optional-disable-auth_secret).
+
+### OIDC SSO from the CLI
+
+`super auth sso` configures the same SSO settings as **Settings → SSO** (see [SSO (OIDC)](/docs/02-essentials/sso/)):
+
+```bash
+printf '%s' "$OIDC_CLIENT_SECRET" | super auth sso secret   # reads the secret from stdin
+super auth sso enable --issuer https://idp.example.com --client-id super \
+  --base-url https://super.example.com \
+  --role-rule groups=super-admins:admin --role-rule email=ops@example.com:operator
+super auth sso test        # discovery + JWKS probe
+super auth sso status      # active gate + stored configuration (secret redacted)
+super auth sso disable     # fall back to the auth_secret gate
+```
+
+| Flag | Description |
+| :--- | :--- |
+| `enable --issuer <URL>` | OIDC issuer (HTTPS; loopback HTTP only with `--allow-insecure`) |
+| `enable --client-id <ID>` | OIDC client id |
+| `enable --base-url <ORIGIN>` | Externally reachable origin used to build the callback/logout URIs |
+| `enable --secret-stdin` | Read the client secret from stdin and store it before enabling |
+| `enable --role-rule <RULE>` | Repeatable role rule: `sub=<sub>:<role>` · `email=<addr>:<role>` · `groups=<a,b>:<role>` |
+| `enable --disabled` | Save the configuration but leave SSO disabled |
+| `enable --allow-insecure` | Allow a plain-HTTP issuer (loopback development only) |
+
+`super login --sso` signs the CLI in through the device-code flow instead of a static secret.
 
 Alternative via curl:
 

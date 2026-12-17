@@ -89,7 +89,7 @@ Dashboard: open `/`, paste the same string when prompted.
 
 ## API tokens
 
-Named, revocable credentials for the CLI and automation. Each token authenticates **with its own role** — so a viewer token cannot mutate anything. The dashboard login itself still uses the static secret (or SSO).
+Named, revocable credentials for the dashboard, CLI, and automation. Each token authenticates **with its own role** — so a viewer token cannot mutate anything. With SSO off, a **personal** token is a person's dashboard login credential; **automation** tokens are for the CLI and CI. With SSO enabled, only SSO sessions authenticate — tokens stay stored but dormant, like the static secret.
 
 ```bash
 super --token "$SECRET" token create ci --role operator             # plaintext shown once
@@ -103,12 +103,14 @@ super --token "$OP_TOKEN" list                                       # the token
 | :--- | :--- |
 | Storage | Only the SHA-256 hash, in the owner-only `data/auth.db` (next to SSO sessions and settings) |
 | Roles | `viewer` (read-only) · `operator` (read + manage programs) · `admin` (everything, incl. tokens) |
+| Purpose | `personal` — one person's sign-in credential at the dashboard login page when SSO is off; name must be unique among live personal tokens; dashboard default is a 90-day expiry. `automation` — CLI/CI credential, default no expiry. CLI/API creation defaults to `automation` when `purpose` is omitted |
 | Expiry | Optional custom date (dashboard; **personal tokens default to 90 days**, automation tokens default to no expiry) or `--expires <days>` (CLI); expired tokens stop authenticating immediately but stay listed with an `expired` badge |
-| Renewal | Dashboard **Renew** or `POST /api/v1/auth/tokens/{id}/renew` — same id/name/role, old secret invalidated immediately; non-admins may renew only their own token |
+| Renewal | Dashboard **Renew** or `POST /api/v1/auth/tokens/{id}/renew` — same id/name/role, old secret invalidated immediately; non-admins may renew only their own token (the API Tokens page and token list are Admin-only) |
+| Role change | Dashboard **Role** or `PUT /api/v1/auth/tokens/{id}` with `{"role":"viewer\|operator\|admin"}` — Admin only; applies to the very next request, secret/name/purpose/expiry unchanged, audited as `auth.token_role_changed` (and raised as a security alert) |
 | Revocation | Immediate; `last_used` is tracked per token |
 | Gate | Lives under the static-secret gate — dormant once [SSO](/docs/02-essentials/sso/) owns the gate, exactly like the secret itself |
-| REST | `GET/POST /api/v1/auth/tokens`, `DELETE /api/v1/auth/tokens/{id}`, `POST /api/v1/auth/tokens/{id}/renew`, `POST /api/v1/auth/secret/disable` (Admin; the list is a bare array; create accepts `expires_at` unix seconds) |
-| Dashboard | Settings → **API Tokens** (personal tokens default to a 90-day expiry; automation tokens default to no expiry; one-time reveal, renew, revoke) |
+| REST | `GET/POST /api/v1/auth/tokens`, `PUT/DELETE /api/v1/auth/tokens/{id}`, `POST /api/v1/auth/tokens/{id}/renew`, `POST /api/v1/auth/secret/disable` (Admin; the list is a bare array; create accepts `purpose` and `expires_at` unix seconds) |
+| Dashboard | Settings → **API Tokens** (Admin only; choose personal/automation, personal defaults to a 90-day expiry, automation to no expiry; one-time reveal, Role, Renew, Revoke) |
 
 ## Transport security (TLS)
 
@@ -235,11 +237,16 @@ curl -X POST http://127.0.0.1:9002/api/v1/auth/logout \
   -H "Authorization: Bearer <token-or-auth_secret>"
 
 curl -H "Authorization: Bearer <token>" http://127.0.0.1:9002/api/v1/auth/status
+curl -H "Authorization: Bearer <token>" http://127.0.0.1:9002/api/v1/auth/me
 ```
+
+`GET /api/v1/auth/status` is auth-exempt and reports the active gate and available features: `mode` (`none` / `secret` / `sso`), `auth_secret_disabled`, `has_admin_token`, `can_disable_auth_secret`, `auth_secret_login_allowed`, `token_management`, `secret_source` (`config` / `generated` / `placeholder`), and `sso` (`enabled`, `available`, `login_path`).
+
+`GET /api/v1/auth/me` returns the caller's identity: `token_id`, `name`, `role`, and `credential` (`secret` for the static config secret, `token` for a named API token, `sso` for an SSO session, `local` for the open loopback gate). The account menu shows this credential source so an operator can tell which login they are using.
 
 ### List Tokens
 
-Admins see all tokens. Viewer/Operator see only their own token metadata (no secret).
+**Admin only** — the token inventory is part of the Admin-only management plane (Viewer/Operator receive `403`, recorded as `auth.denied`). The response lists metadata only (no secret): `id`, `name`, `token_prefix`, `role`, `created_at`, `last_used_at`, `expires_at`, `purpose`.
 
 ```bash
 curl -H "Authorization: Bearer <token>" http://127.0.0.1:9002/api/v1/auth/tokens
@@ -247,11 +254,22 @@ curl -H "Authorization: Bearer <token>" http://127.0.0.1:9002/api/v1/auth/tokens
 
 ### Renew (rotate) a Token
 
-Same id/name/role; old secret is invalidated immediately. Non-admins may renew only their own token.
+Same id/name/role; old secret is invalidated immediately. Non-admins may renew only their own token (self-service by token id; the token list itself is Admin-only).
 
 ```bash
 curl -X POST -H "Authorization: Bearer <token>" \
   http://127.0.0.1:9002/api/v1/auth/tokens/<id>/renew
+```
+
+### Change a Token's Role
+
+Admin only. Applies to the very next request; the secret, name, purpose, and expiry stay unchanged. Audited as `auth.token_role_changed` (and raises the corresponding audit alert).
+
+```bash
+curl -X PUT -H "Authorization: Bearer <admin-token>" \
+  -H "Content-Type: application/json" \
+  -d '{"role":"operator"}' \
+  http://127.0.0.1:9002/api/v1/auth/tokens/<id>
 ```
 
 ### Revoke a Token
@@ -267,6 +285,6 @@ curl -X DELETE -H "Authorization: Bearer <admin-token>" \
 
 | Role | Permissions |
 |------|-------------|
-| **Viewer** | Read-only (list, info, logs, stack/notify with secrets redacted). Own token list + renew. |
-| **Operator** | Create programs; manage notification channels; start/stop/restart/signal; read stack redacted; own token list + renew. |
-| **Admin** | Full access including token management, plaintext config, and disabling `auth_secret`. |
+| **Viewer** | Read-only (list, info, logs, stack/notify with secrets redacted). May renew its own token via API; token listing/management is Admin-only. |
+| **Operator** | Create programs; manage notification channels; start/stop/restart/signal; read stack redacted. May renew its own token via API; token listing/management is Admin-only. |
+| **Admin** | Full access including token management (create/list/renew/role change/revoke), plaintext config, runtime settings, branding, and disabling `auth_secret`. |

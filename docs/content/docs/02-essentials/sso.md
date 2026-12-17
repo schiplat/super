@@ -20,7 +20,7 @@ Exactly one gate guards the API at any time, with a fixed precedence:
 SSO (OIDC)  >  auth_secret  >  none (loopback only)
 ```
 
-- Enabling SSO switches the gate **off** the static `auth_secret` — the secret stays in `conf/super.toml` but is dormant (it is the break-glass fallback, see below).
+- Enabling SSO switches the gate **off** the static `auth_secret` — the secret stays in `conf/super.toml` but is dormant (it is the break-glass fallback, see below). Named API tokens are dormant too: while SSO is the gate, only SSO sessions authenticate; revoking every session or disabling SSO returns the instance to the `auth_secret` gate.
 - Sign-in is the OIDC **Authorization Code + PKCE (S256)** flow with a confidential client. superd verifies the ID token (issuer, audience, nonce, expiry, signature via the provider's JWKS) and issues a local session token (`su_…`, stored hashed).
 - Sessions live in a local, owner-only SQLite store (`data/auth.db`). The browser holds an HttpOnly exchange cookie for one call, then keeps the session token like any other credential.
 - Roles are **re-evaluated on every request** from your ordered rules — removing someone at the IdP takes effect immediately, and rule changes apply without re-issuing sessions.
@@ -37,7 +37,7 @@ Everything is configured in the dashboard: **Settings → SSO** (admin role requ
    - **Post-logout landing** — `https://<your-superd-host>/login?signedout=1` (missing → the browser stays on the provider page after sign-out)
 2. **Fill the form**: issuer URL, client id, public base URL (origin only), scopes (`openid profile email` is the default), groups claim.
 3. **Store the client secret** (write-only; it is kept in the local auth store and never returned by the API).
-4. **Add role rules** — first match wins, no match rejects the sign-in:
+4. **Add role rules** — first match wins, no match rejects the sign-in. Selectors are combined with AND; `groups_any` matches any listed group (OR), and `email` only matches a verified address:
    ```json
    [
      { "match": { "groups_any": ["super-admins"] },  "role": "admin" },
@@ -46,8 +46,9 @@ Everything is configured in the dashboard: **Settings → SSO** (admin role requ
      { "match": { "groups_any": ["team-viewers"] },  "role": "viewer" }
    ]
    ```
-   Email selectors only match a **verified** address. `sub` is the stable identity — prefer it for grants.
-5. **Test connection** validates discovery + JWKS and reports issuer match, the token endpoint, whether the provider supports RP-initiated logout (end-session), and the negotiated client auth. Then enable SSO. The gate flips immediately; the next dashboard visit shows *Sign in with SSO*. From then on the page keeps a live health note: if a sign-in attempt or test cannot reach the provider while SSO is enabled, a warning banner shows when it last failed and why — so a dark-green switch with a dead provider is never the only signal.
+   `sub` is the stable identity — prefer it for grants. Up to 200 ordered rules are accepted; a rule with no selectors never matches.
+5. **Session policy** — set the absolute session lifetime (default 12 hours, 5 minutes–30 days) and idle timeout (default 60 minutes, 5 minutes–7 days, never exceeding the lifetime) in the same settings form.
+6. **Test connection** validates discovery + JWKS and reports issuer match, the token endpoint, whether the provider supports RP-initiated logout (end-session), and the negotiated client auth. Then enable SSO. The gate flips immediately; the next dashboard visit shows *Sign in with SSO*. From then on the page keeps a live health note: if a sign-in attempt or test cannot reach the provider while SSO is enabled, a warning banner shows when it last failed and why — so a dark-green switch with a dead provider is never the only signal.
 
 The CLI can do the same without the dashboard:
 

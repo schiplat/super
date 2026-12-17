@@ -29,9 +29,9 @@ The Dashboard is the browser UI for `superd`. **It is embedded in the `superd` b
 
 ## Dashboard tour
 
-The shell uses a left sidebar with two groups: **Overview · Programs · Stacks · Events** and **Settings** (Admin only: General · SSO · API Tokens · Audit · Branding; **Notifications** appears when the `notify` plugin is loaded). The top bar carries connection state, theme, and the account menu (license status lives there).
+The shell uses a left sidebar (collapsible) with two groups: **Overview · Programs · Stacks · Events** and **Settings** (Admin only: General · SSO · API Tokens · Audit · Branding; **Notifications** appears when the `notify` plugin is loaded). The top bar carries a **global search** palette (<kbd>⌘K</kbd> / <kbd>Ctrl+K</kbd>) that jumps to programs, pages, and settings, plus connection state, theme, and the account menu (which shows the active credential source and license status). Pages carry a breadcrumb and a status/action header; tables share a footer pagination bar (rows per page, previous/next, `page / totalPages`).
 
-**Custom logo:** Settings → Branding replaces the bundled sidebar logo for every operator of the instance — SVG (best) or transparent PNG, shown 32 px tall (supply ≥128 px height), ≤1 MiB. `GET /api/v1/branding/logo` serves it publicly; `PUT`/`DELETE` are Admin.
+**Custom logo:** Settings → Branding replaces the bundled sidebar logo for every operator of the instance — SVG (best), transparent PNG, JPEG, or WebP, shown 32 px tall (supply ≥128 px height), ≤1 MiB. `GET /api/v1/branding/logo` serves it publicly; `PUT`/`DELETE` are Admin.
 
 - **Overview** — status counters, a *Needs attention* list (failing / flapping / unhealthy programs), recent events, and host CPU/memory trends.
 - **Programs** — the process table (search, group and status filters, pagination) and the per-program detail page at `/programs/<id>`: status hero with live tiles (CPU / memory / uptime / pid), a Logs section (live stream or file history with stdout/stderr and tail controls), an Events timeline scoped to the program, and the full read-only Configuration reference. Lifecycle actions sit in the status hero (Hot Reload, Restart, Start/Stop, extra actions).

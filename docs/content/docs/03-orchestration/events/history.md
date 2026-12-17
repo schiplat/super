@@ -73,7 +73,7 @@ The same querying is available over the API:
 
 * **`GET /api/v1/programs/{id}/events`** — a program's event history. Query params: `from`, `to`, `event_type`, `exit_code`, `q`, `limit`, `offset`, `sort_by` (`time` · `event` · `exit_code` · `signal` · `retry_count` · `duration_secs` · `msg`), `order` (`asc` / `desc`).
 * **`GET /api/v1/events`** — same filters, plus `program_id` to scope to one program (omit for the whole daemon).
-* **`GET /api/v1/events/stats?program_id=<uuid>`** — retention statistics: `total`, `by_type` (count per event type), `first_ts`/`last_ts` (retained time range).
+* **`GET /api/v1/events/stats`** — retention statistics matching the same filters (`program_id`, `from`, `to`, `event_type`, `q`): `total`, `by_type` (count per event type), `first_ts`/`last_ts` (retained time range). `exit_code` is not applied to stats.
 
 Full reference: [API Reference — Event History](/docs/06-internals/api-reference#event-history).
 
@@ -81,9 +81,11 @@ Full reference: [API Reference — Event History](/docs/06-internals/api-referen
 
 `super events <name> --stats` (or `GET /api/v1/events/stats`) summarizes the retained history:
 
-* `total` — number of retained events
+* `total` — number of retained (or matching) events
 * `by_type` — count per event type (ordered by count, descending)
-* `first_ts` / `last_ts` — the retained time range
+* `first_ts` / `last_ts` — the retained (or matching) time range
+
+> The HTTP endpoint accepts `program_id`, `from`, `to`, `event_type`, and `q` so summaries match filtered lists; the CLI `--stats` flag currently summarizes all retained events for the target program (filters are applied to the list view only).
 
 ```bash
 super events my-worker --stats

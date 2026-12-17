@@ -211,7 +211,7 @@ Read a program's persisted event history (`data/events.db`, SQLite). Default sor
 | `order` | string | `asc` (default) or `desc` |
 
 *   **GET** `/api/v1/events` — same filters, plus `program_id` to scope to one program (omit for the whole daemon).
-*   **GET** `/api/v1/events/stats?program_id=<uuid>` — retention statistics: `total`, `by_type` (count per event type), `first_ts`/`last_ts` (retained time range).
+*   **GET** `/api/v1/events/stats` — retention statistics matching the same filters: `total`, `by_type` (count per event type), `first_ts`/`last_ts` (retained time range). Query params: `program_id`, `from`, `to`, `event_type`, `q` (the `exit_code` filter is not applied to stats).
 
 **Response:** array of event records:
 
@@ -379,29 +379,74 @@ Example — stop several programs:
 When [auth](/docs/02-essentials/authentication/#admin-secret) is active, these routes are registered:
 
 *   **POST** `/api/v1/auth/login` — Bearer must match `auth_secret`, a token, or a session
-*   **POST** `/api/v1/auth/logout`
-*   **GET** `/api/v1/auth/status` — capability discovery (auth-exempt)
-*   **GET** `/api/v1/auth/me` — caller identity (name, role)
+*   **POST** `/api/v1/auth/logout` — revokes the caller's own SSO session (no-op on other gates); any role
+*   **GET** `/api/v1/auth/status` — capability discovery (auth-exempt): `mode` (`none` | `secret` | `sso`), `auth_secret_disabled`, `has_admin_token`, `can_disable_auth_secret`, `auth_secret_login_allowed`, `token_management`, `secret_source` (`config` | `generated` | `placeholder`), `sso` (`enabled`, `available`, `login_path`)
+*   **GET** `/api/v1/auth/me` — caller identity: `{ token_id, name, role, credential }`, where `credential` is `secret` (static config secret), `token` (named API token), `sso` (SSO session), or `local` (open loopback gate)
 
 Without `auth_secret` and without SSO, these routes are **not** registered (**404**).
 
+### OIDC SSO routes
+
+All routes live under `/api/v1/auth/oidc/`; see [SSO (OIDC)](/docs/02-essentials/sso/) for setup and semantics.
+
+| Method & path | Access | Purpose |
+| :--- | :--- | :--- |
+| `GET /login` | public | Start the browser Authorization Code + PKCE flow (`?return=<path>`) |
+| `GET /callback` | public | Provider redirect target; verifies the ID token and sets the one-time exchange cookie |
+| `POST /exchange` | public (exchange cookie) | Exchange the one-time cookie for a local session token `{ token, return_to }` |
+| `GET /logout` | browser | RP-initiated logout (clears the local session, redirects to the provider `end_session_endpoint` when advertised) |
+| `POST /backchannel-logout` | provider (signed logout token) | OpenID Connect Back-Channel Logout — revokes all sessions for the subject |
+| `POST /cli/start`, `/cli/poll` | public | CLI device-code sign-in flow (`super login --sso`) |
+| `POST /cli/approve` | any authenticated role | Approve a CLI sign-in code from the browser |
+| `GET` / `PUT /config` | Admin | Read / update the SSO configuration (secret never returned) |
+| `POST /secret` | Admin | Store or rotate the OIDC client secret (write-only) |
+| `POST /test` | Admin | Probe discovery + JWKS and report provider health / end-session support |
+| `POST /disable` | Admin | Disable SSO and fall back to the `auth_secret` gate |
+| `GET /sessions` | Admin | List active SSO sessions |
+| `POST /sessions/revoke-all` | Admin | Revoke every active session |
+| `DELETE /sessions/{id}` | Admin | Revoke one session |
+| `GET /audit` | Admin | SSO sign-in / auth event trail |
+| `GET /audit/denied` | Admin | Identities rejected by role rules in the last 7 days (with reason) |
+
+`GET /config` returns `{ configured, config, redirect_uri, backchannel_logout_uri, post_logout_redirect_uri, end_session_available, active, active_at, active_detail, secret_updated_at, updated_at, updated_by, gate, break_glass }` — the client secret is never returned. `active` / `active_at` / `active_detail` reflect the last provider-facing attempt (login flow or probe) since startup; `null` means none yet. `PUT /config` validates the whole config (issuer HTTPS, scopes include `openid`, role rules, session TTL/idle bounds) and refuses to enable without a stored client secret or to disable when that would leave a non-loopback instance unauthenticated; `POST /test` performs the definitive discovery + JWKS probe.
+
 ### Access Tokens & secret policy
 
-Token management is built into the core in every edition. Bootstrap with config `auth_secret`; Admins may optionally disable it after creating an Admin token. See [Authentication](/docs/02-essentials/authentication#optional-disable-auth_secret).
+Token management is built into the core in every edition. Bootstrap with config `auth_secret`; Admins may optionally disable it after creating an Admin token. Token list/create/role change/revoke are **Admin-only**; `POST …/renew` may be called by any role for its own token (Admins may renew any token). See [Authentication](/docs/02-essentials/authentication#api-tokens).
 
-*   **POST** `/api/v1/auth/secret/disable`
-*   **GET** `/api/v1/auth/tokens`
-*   **POST** `/api/v1/auth/tokens`
-*   **POST** `/api/v1/auth/tokens/{id}/renew`
-*   **DELETE** `/api/v1/auth/tokens/{id}`
+*   **POST** `/api/v1/auth/secret/disable` — Admin; requires at least one active Admin token
+*   **GET** `/api/v1/auth/tokens` — Admin; bare array of `{ id, name, token_prefix, role, created_at, last_used_at, expires_at, purpose }` (no secret)
+*   **POST** `/api/v1/auth/tokens` — Admin; creates a token and returns `{ token, record }` (plaintext shown once)
+*   **PUT** `/api/v1/auth/tokens/{id}` — Admin; body `{ "role": "viewer" | "operator" | "admin" }`; changes the role in place (secret, name, purpose, expiry untouched; effective next request; audited `auth.token_role_changed`)
+*   **POST** `/api/v1/auth/tokens/{id}/renew` — rotate the secret in place (same id/name/role/expiry)
+*   **DELETE** `/api/v1/auth/tokens/{id}` — Admin; revoke immediately
 
 **Create Token body**:
 ```json
 {
   "name": "ci-deploy-bot",
-  "role": "operator"
+  "role": "operator",
+  "purpose": "automation",
+  "expires_at": 1767225600
 }
 ```
+
+| Field | Notes |
+| :--- | :--- |
+| `name` | 1–64 chars of letters, digits, `.`, `_`, `-`, `@`; must be unique among live `personal` tokens |
+| `role` | `viewer` / `operator` / `admin` |
+| `purpose` | `personal` (dashboard sign-in credential when SSO is off) or `automation` (CLI/CI, default when omitted) |
+| `expires_at` | Optional Unix seconds; must be in the future; omitted = never expires |
+
+### Branding (custom sidebar logo)
+
+The sidebar logo is instance-wide; the GET is public because the sidebar renders it with a plain `<img>` (which cannot send a Bearer header).
+
+*   **GET** `/api/v1/branding/logo` — current logo bytes with the detected `Content-Type` (`no-store`); `404` when no custom logo is uploaded (the dashboard falls back to the bundled logo)
+*   **PUT** `/api/v1/branding/logo` — **Admin**; request body is the raw image (not multipart), ≤ 1 MiB; type is sniffed from magic bytes: SVG, PNG, JPEG, or WebP. Returns `{ content_type, bytes }`; replacing removes the previous file
+*   **DELETE** `/api/v1/branding/logo` — **Admin**; reset to the bundled logo (`204`)
+
+Stored under `$SUPER_ROOT/data/branding/` (`logo.<ext>` + `logo.meta.json`); writes are audited as HTTP mutations.
 
 ### Operation audit (Admin)
 
@@ -474,8 +519,12 @@ Returns verified subscription metadata plus runtime plugin versions (versions ar
 **Errors:** `404` if no license configured; `401` if auth required and missing/invalid token.
 
 ### Manage Notifications
-View or hot-reload webhook channels.
+View or hot-reload webhook channels. Full schema, validation, secret masking, and delivery-history details: [Event Notifications — Management API](/docs/05-advanced-management/event-notifications/#management-api).
 
-*   **GET** `/api/v1/system/notify`
-*   **PUT** `/api/v1/system/notify`
-*   **POST** `/api/v1/system/notify/test`
+*   **GET** `/api/v1/system/notify` — any authenticated role; secrets masked (`********`) for Operator/Viewer, plaintext for Admin; audited as a sensitive read
+*   **PUT** `/api/v1/system/notify` — Admin/Operator; replace the whole config (validated before writing)
+*   **PUT** `/api/v1/system/notify/channel` — Admin/Operator; upsert a single channel
+*   **POST** `/api/v1/system/notify/test` — Admin/Operator; send a test notification
+*   **GET** `/api/v1/system/notify/stats` — any authenticated; in-memory delivery metrics since daemon start
+*   **GET** `/api/v1/system/notify/deliveries` — any authenticated; persisted delivery history (filterable/paginated)
+*   **GET** `/api/v1/system/notify/deliveries/stats` — any authenticated; retained delivery counts by outcome

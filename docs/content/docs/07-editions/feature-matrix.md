@@ -16,7 +16,8 @@ description: "OSS core vs optional licensed plugins."
 | **System Stats API** | ✅ | ✅ |
 | **Event reactions** (`[[event_hooks]]`) | ✅ <br>local scripts **or** webhook POST (`command` or `url`) | ✅ <br>same hooks; optional `notify` alongside |
 | **Cron Scheduled Tasks** | ✅ | ✅ |
-| **Web Dashboard**<br>Overview, Programs, Program detail (incl. **Hot Reload**), Stacks, Events, Settings (SSO · API Tokens · Audit · Branding) — embedded in `superd` | ✅ | ✅ |
+| **Web Dashboard**<br>Overview, Programs, Program detail (incl. **Hot Reload**), Stacks, Events, Settings (General · SSO · API Tokens · Audit · Branding) — embedded in `superd` | ✅ | ✅ |
+| **Web-managed runtime settings**<br>Whitelisted `super.toml` fields (log level, audit retention/alerts, auth throttle, flapping thresholds, event retention, child logging) via **Settings → General** or `GET`/`PUT /api/v1/settings`; `data/settings.json` overrides take precedence and apply live where possible | ✅ | ✅ |
 | **API authentication**<br>Admin `auth_secret` + named API tokens (`su_…`, per-token role, expiry, renew) | ✅ | ✅ |
 | **SSO (OIDC)**<br>Any standards-compliant OIDC provider (Signet, our identity platform, is the recommended and test-matrix provider) | ✅ | ✅ |
 | **RBAC (User Roles)**<br>Viewer / Operator / Admin for SSO sessions and named tokens | ✅ | ✅ |
