@@ -699,7 +699,9 @@ impl SettingsStore {
 }
 
 fn build_read_only(config: &ServerConfig) -> Vec<ReadOnlyItem> {
-    const RESTART: &str = "Edit in conf/super.toml; applies after a daemon restart.";
+    const RESTART: &str = "Restart";
+    const HIDDEN_RESTART: &str = "Hidden · restart";
+    const RELOAD: &str = "Reload";
     let item = |key: &str, value: String, note: &str| ReadOnlyItem {
         key: key.to_string(),
         value,
@@ -791,7 +793,7 @@ fn build_read_only(config: &ServerConfig) -> Vec<ReadOnlyItem> {
         item(
             "server.auth_secret",
             auth_secret.to_string(),
-            "File-managed credential under [server] in conf/super.toml; never shown.",
+            HIDDEN_RESTART,
         ),
         item(
             "storage.data_file",
@@ -808,30 +810,14 @@ fn build_read_only(config: &ServerConfig) -> Vec<ReadOnlyItem> {
             config.storage.events_file.display().to_string(),
             RESTART,
         ),
-        item(
-            "audit.dir",
-            audit_dir,
-            "File-managed audit stream location; applies after a daemon restart.",
-        ),
-        item(
-            "audit.hmac_key",
-            hmac.to_string(),
-            "File-managed HMAC key (hmac_key / hmac_key_file); never shown. Applies after a daemon restart.",
-        ),
-        item(
-            "license.key",
-            license.to_string(),
-            "File-managed subscription key ([license] in conf/super.toml or SUPER_LICENSE); never shown.",
-        ),
-        item(
-            "include.files",
-            includes,
-            "File-managed include globs; reload picks up changes.",
-        ),
+        item("audit.dir", audit_dir, RESTART),
+        item("audit.hmac_key", hmac.to_string(), HIDDEN_RESTART),
+        item("license.key", license.to_string(), HIDDEN_RESTART),
+        item("include.files", includes, RELOAD),
         item(
             "event_hooks",
             format!("{} hook(s)", config.event_hooks.len()),
-            "File-managed [[event_hooks]]; reload picks up changes.",
+            RELOAD,
         ),
     ]
 }

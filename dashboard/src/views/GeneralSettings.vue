@@ -254,7 +254,7 @@ onMounted(() => {
 
       <UiSection
         title="File-managed"
-        description="These settings stay in conf/super.toml (or environment) and are shown read-only. Secrets are never displayed."
+        description="Read-only values from conf/super.toml or the environment. Edit the file to change; secrets stay hidden."
       >
         <div class="overflow-x-auto">
           <table class="w-full text-left text-sm">
