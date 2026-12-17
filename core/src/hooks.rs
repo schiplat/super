@@ -55,17 +55,16 @@ pub async fn run_hook_with_stdin(
 
     let mut child = cmd.spawn()?;
 
-    if let Some(json) = stdin_json {
-        if let Some(mut stdin) = child.stdin.take() {
-            stdin.write_all(json.as_bytes()).await?;
-            stdin.write_all(b"\n").await?;
-        }
-    } else if let Some(stdin) = child.stdin.take() {
-        drop(stdin);
-    }
-
+    // The stdin write must be part of the timed future too: a hook that never
+    // reads stdin would otherwise block `write_all` forever once the payload
+    // exceeds the pipe buffer, bypassing the timeout entirely.
     let status = if timeout_secs > 0 {
-        match tokio::time::timeout(Duration::from_secs(timeout_secs), child.wait()).await {
+        let res = tokio::time::timeout(
+            Duration::from_secs(timeout_secs),
+            wait_with_stdin(&mut child, stdin_json),
+        )
+        .await;
+        match res {
             Ok(res) => res?,
             Err(_) => {
                 tracing::warn!("Hook timed out after {}s; terminating", timeout_secs);
@@ -74,7 +73,7 @@ pub async fn run_hook_with_stdin(
             }
         }
     } else {
-        child.wait().await?
+        wait_with_stdin(&mut child, stdin_json).await?
     };
 
     if status.success() {
@@ -84,6 +83,30 @@ pub async fn run_hook_with_stdin(
         tracing::warn!("Hook failed with exit code: {:?}", status.code());
         Ok(false)
     }
+}
+
+/// Feed optional JSON to the hook's stdin, then wait for exit.
+/// BrokenPipe is ignored (the script may exit without reading stdin).
+async fn wait_with_stdin(
+    child: &mut tokio::process::Child,
+    stdin_json: Option<&str>,
+) -> std::io::Result<std::process::ExitStatus> {
+    if let Some(json) = stdin_json {
+        if let Some(mut stdin) = child.stdin.take() {
+            if let Err(e) = stdin.write_all(json.as_bytes()).await
+                && e.kind() != std::io::ErrorKind::BrokenPipe
+            {
+                return Err(e);
+            } else if let Err(e) = stdin.write_all(b"\n").await
+                && e.kind() != std::io::ErrorKind::BrokenPipe
+            {
+                return Err(e);
+            }
+        }
+    } else if let Some(stdin) = child.stdin.take() {
+        drop(stdin);
+    }
+    child.wait().await
 }
 
 /// Kill a timed-out hook together with any children it spawned, then reap it.

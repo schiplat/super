@@ -57,3 +57,19 @@ async fn hook_timeout_kills_child_process() {
     let alive = nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid), None).is_ok();
     assert!(!alive, "timed-out hook process {pid} must be terminated");
 }
+
+#[tokio::test]
+async fn hook_timeout_applies_while_writing_large_stdin() {
+    // Larger than the OS pipe buffer (~64 KiB): a hook that never reads stdin
+    // must still be terminated by the timeout instead of blocking write_all.
+    let payload = "x".repeat(512 * 1024);
+    let started = std::time::Instant::now();
+    let ok = hooks::run_hook_with_stdin("sleep 30", &HashMap::new(), Some(&payload), 1)
+        .await
+        .expect("large-stdin hook timeout should be Ok(false), not Err");
+    assert!(!ok, "timed-out hook must report failure");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(10),
+        "timeout must cover the stdin write"
+    );
+}
