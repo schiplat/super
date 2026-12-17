@@ -4,8 +4,8 @@ weight: 3
 description: "Enforcing limits with Linux Cgroups v2."
 ---
 
-> [!IMPORTANT] Licensed feature — `isolation` plugin
-> **Enforcement** of `resource_limits` (Linux cgroups v2 CPU/memory) requires the **`isolation` plugin**, a valid subscription `[license].key`, and privileged access to `/sys/fs/cgroup`. Without that plugin, OSS `superd` still **accepts and persists** `resource_limits` on the program (stack / API / CLI) but **does not apply** cgroups — it logs that limits are stored only, and emits no cgroup events (`memory_pressure` / `memory_oom_kill`).
+> [!IMPORTANT] Paid plugin — `isolation`
+> **Enforcement** of `resource_limits` (Linux cgroups v2 CPU/memory) requires the paid **`isolation` plugin** (Super Pro), a valid subscription `[license].key`, and privileged access to `/sys/fs/cgroup`. Without that plugin, OSS `superd` still **accepts and persists** `resource_limits` on the program (stack / API / CLI) but **does not apply** cgroups — it logs that limits are stored only, and emits no cgroup events (`memory_pressure` / `memory_oom_kill`).
 
 ### Cgroups Integration 💎
 
@@ -47,7 +47,7 @@ Resource limits are defined per program — via stack files (TOML/JSON), the API
 
 ## Warning & visibility (three-tier)
 
-Super combines **pre-kill warning**, an **opt-in kernel throttle**, and **post-kill OOM confirmation** around the hard cap. All three surface as `SystemEvent`s — recorded in the [event history](/docs/03-orchestration/events/history) (`super events <name>`), forwarded by OSS [event hooks](/docs/03-orchestration/events/hooks), and alerted by licensed [event notifications](/docs/05-advanced-management/event-notifications).
+Super combines **pre-kill warning**, an **opt-in kernel throttle**, and **post-kill OOM confirmation** around the hard cap. All three surface as `SystemEvent`s — recorded in the [event history](/docs/03-orchestration/events/history) (`super events <name>`), forwarded by OSS [event hooks](/docs/03-orchestration/events/hooks), and alerted by the paid `notify` plugin ([Event Notifications](/docs/05-advanced-management/event-notifications)).
 
 ### Tier 1 — pre-kill warning (default on)
 

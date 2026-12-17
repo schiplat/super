@@ -4,22 +4,22 @@ weight: 5
 description: "Real-time alerts via Webhooks and IM, with storm suppression (cooldown, batch, cross-event inhibition)."
 ---
 
-> [!IMPORTANT] Licensed feature — `notify` plugin
-> This page covers a **licensed alerting plugin** — not the same as OSS [`[[event_hooks]]`](/docs/03-orchestration/events/hooks) in `super.toml`. Hooks (script or basic webhook POST) remain available in OSS and can run **alongside** `notify`. This plugin requires a valid subscription `[license].key` and the library in `$SUPER_ROOT/plugins/`. OSS builds without the plugin ignore `conf/notify.toml` and expose no `/api/v1/system/notify` routes.
+> [!IMPORTANT] Paid plugin — `notify`
+> This page covers the **paid `notify` plugin** (Super Pro) — not the same as OSS [`[[event_hooks]]`](/docs/03-orchestration/events/hooks) in `super.toml`. Hooks (script or basic webhook POST) remain available in OSS and can run **alongside** `notify`. This plugin requires a valid subscription `[license].key` and the library in `$SUPER_ROOT/plugins/`. OSS builds without the plugin ignore `conf/notify.toml` and expose no `/api/v1/system/notify` routes.
 
 ### Webhook System 💎
 
 Super acts as an intelligent observer. Instead of just logging errors, it can actively push events to external systems like Slack, Microsoft Teams, or your company's internal IM tools.
 
 > [!TIP] Production alerting without notification storms
-> A flapping process can generate dozens of alerts per minute. The licensed **`notify`** plugin includes **[Storm Suppression](#storm-suppression)** — per-channel **delivery strategies** (`immediate`, `cooldown`, `batch`) plus global **inhibition rules** (When → Mute targets → For) so related events do not flood every webhook. Configure in `conf/notify.toml` or the Dashboard **Settings → Notifications** pages (built into the shell whenever the `notify` plugin is loaded — see [Dashboard](/docs/02-essentials/web-ui)); changes apply on `super reload`.
+> A flapping process can generate dozens of alerts per minute. The paid **`notify`** plugin includes **[Storm Suppression](#storm-suppression)** — per-channel **delivery strategies** (`immediate`, `cooldown`, `batch`) plus global **inhibition rules** (When → Mute targets → For) so related events do not flood every webhook. Configure in `conf/notify.toml` or the Dashboard **Settings → Notifications** pages (built into the shell whenever the `notify` plugin is loaded — see [Dashboard](/docs/02-essentials/web-ui)); changes apply on `super reload`.
 
 ## Configuration
 
 Notifications are configured in a separate file **`conf/notify.toml`** (sibling to `super.toml`). This separation allows you to hot-reload alerting rules without restarting your processes.
 
 > [!NOTE]
-> Alerts live in `conf/notify.toml`, not in `super.toml`. There is no `[webhook]` section in the daemon config schema. Licensed alerting uses `notify.toml` with the `notify` plugin — see [Config Reference — `[[event_hooks]]`](/docs/06-internals/config-reference#event_hooks-oss) for OSS script hooks.
+> Alerts live in `conf/notify.toml`, not in `super.toml`. There is no `[webhook]` section in the daemon config schema. Paid alerting uses `notify.toml` with the `notify` plugin — see [Config Reference — `[[event_hooks]]`](/docs/06-internals/config-reference#event_hooks-oss) for OSS script hooks.
 
 ### File location
 
@@ -277,7 +277,7 @@ The `data` field is the **tagged** [System Event](/docs/03-orchestration/events/
 | `timestamp` | ISO 8601 timestamp (UTC) |
 | `event` | Event type string |
 | `system.hostname` | Host where `superd` is running (override with `SUPER_HOSTNAME` — see [Environment Variables](/docs/06-internals/environment-variables#super_hostname)) |
-| `system.version` | Plugin version |
+| `system.version` | Version of the running Super build (plugins share the Super version) |
 | `summary` | One-line plain-text summary |
 | `markdown` | Pre-rendered markdown with event details. Program-scoped alerts always include **Program ID** (UUID). Always ends with a **source footer**: `Sent from Super · host \`<hostname>\`` (same hostname resolution as `system.hostname`, including `SUPER_HOSTNAME`). |
 | `data` | Tagged event payload (`{ "type", "payload" }`) — event-specific fields under `data.payload` |
@@ -559,7 +559,7 @@ Super's **storm suppression** system prevents notification floods with two compl
 | **Delivery Strategy** | Per webhook (`[[channels]]`) | Controls how frequently that destination receives notifications |
 | **Inhibition** | Global | Suppresses related events after a source event fires (same program) |
 
-In the licensed **Dashboard**, these map to:
+In the **Dashboard**, these map to:
 
 
 | Dashboard | Configures |

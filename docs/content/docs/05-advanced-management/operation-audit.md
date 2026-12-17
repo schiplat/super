@@ -115,7 +115,7 @@ Dashboard: **Settings → Audit** lists the stream with filters (event group, ou
 
 ## Alerts
 
-Audit-derived security events raise a `SystemEvent::AuditAlert` (event type `audit_alert`) that is written as `audit.alert` **and** dispatched through the regular event pipeline — OSS `[[event_hooks]]` (command or webhook) and, when licensed, the `notify` plugin receive it like any other event.
+Audit-derived security events raise a `SystemEvent::AuditAlert` (event type `audit_alert`) that is written as `audit.alert` **and** dispatched through the regular event pipeline — OSS `[[event_hooks]]` (command or webhook) and, when loaded, the paid `notify` plugin receive it like any other event.
 
 | Rule | Severity | Trigger |
 | :--- | :--- | :--- |
@@ -135,6 +135,8 @@ url = "https://siem.internal/api/events"
 ```
 
 The webhook payload has `data.type = "AuditAlert"` and `data.payload = { rule, severity, summary, detail }`.
+
+Each alert is also mirrored into the event history as an `audit_alert` record (rule id and summary only — no actor, IP, or detail), which feeds the Events page and the Viewer-safe **Overview → Security signals** card (24-hour alert counts grouped as failed logins, denied requests, token changes, and auth/SSO changes). That card is a health signal, not a compliance status; the authoritative full-detail trail remains Admin-only in **Settings → Audit**.
 
 ## Deployment Notes
 

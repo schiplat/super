@@ -33,7 +33,7 @@ The shell uses a left sidebar (collapsible) with two groups: **Overview · Progr
 
 **Custom logo:** Settings → Branding replaces the bundled sidebar logo for every operator of the instance — SVG (best), transparent PNG, JPEG, or WebP, shown 32 px tall (supply ≥128 px height), ≤1 MiB. `GET /api/v1/branding/logo` serves it publicly; `PUT`/`DELETE` are Admin.
 
-- **Overview** — status counters, a *Needs attention* list (failing / flapping / unhealthy programs), recent events, and host CPU/memory trends.
+- **Overview** — status counters, a *Needs attention* list (failing / flapping / unhealthy programs), a Viewer-safe **Security signals** card (24-hour `audit_alert` summary; see [Operation Audit](/docs/05-advanced-management/operation-audit/#alerts)), recent events, and host CPU/memory trends.
 - **Programs** — the process table (search, group and status filters, pagination) and the per-program detail page at `/programs/<id>`: status hero with live tiles (CPU / memory / uptime / pid), a Logs section (live stream or file history with stdout/stderr and tail controls), an Events timeline scoped to the program, and the full read-only Configuration reference. Lifecycle actions sit in the status hero (Hot Reload, Restart, Start/Stop, extra actions).
 - **New / Edit Program** — a sectioned form with an anchor rail (Run · Lifecycle · Scheduling · Health · Updates · Hooks · Logs · Depends on · Limits), completion dots, and a sticky footer; create additionally offers a read-only JSON preview of the request.
 - **Stacks** — the JSON stack editor with diff/confirm before apply.
