@@ -71,7 +71,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Multi-instance health and stop handling is per PID.** Health probes are attributed to the instance that sent them (a failing scheduled-task instance no longer marks/restarts its siblings), and the SIGKILL timeout watchdog escalates for every signalled instance, not just the primary.
 - **Renaming a program rewrites inbound `depends_on` references** so dependents keep resolving instead of becoming dangling WAITING.
 - **Custom log paths are resolved before spawning** — a path-resolution failure aborts the start cleanly instead of leaving an unmanaged child process.
-- **Cron catch-up batches respect `max_queued`** — a batch of missed runs is dropped when `queued + runs` would exceed the cap instead of overshooting it.
+- **Cron catch-up batches respect `max_queued`** — a batch of missed runs is dropped when `queued + runs` would exceed the cap instead of overshooting it, and `on_overlap = kill` checks queue admission before terminating the oldest run (a dropped firing no longer kills a healthy running instance).
 
 ## [1.9.4] - 2026-11-19
 

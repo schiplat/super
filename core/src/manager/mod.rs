@@ -936,22 +936,19 @@ impl Manager {
                                 continue;
                             }
                             common::CronOverlap::Kill => {
-                                tracing::warn!(
-                                    "Cron job {} is running at max_concurrent={max_concurrent}; terminating oldest run for the new one.",
-                                    name
-                                );
-                                let _ = self.apply_signal_oldest(t.id, Signal::SIGTERM);
-                                let queued = self.pending_cron.entry(t.id).or_insert(0);
-                                let dropped = !admit_cron_runs(queued, max_queued, runs);
+                                // Admit into the queue BEFORE killing the oldest
+                                // run: if the queue is full the firing is dropped
+                                // and the running instance must be left alone.
+                                let dropped = {
+                                    let queued = self.pending_cron.entry(t.id).or_insert(0);
+                                    !admit_cron_runs(queued, max_queued, runs)
+                                };
                                 if dropped {
                                     tracing::warn!(
-                                        "Cron job {} queue full ({} pending, batch {}); dropping firing.",
+                                        "Cron job {} queue full (batch {}); dropping firing without killing the running run.",
                                         name,
-                                        *queued,
                                         runs
                                     );
-                                }
-                                if dropped {
                                     self.record_event(
                                         t.id,
                                         &name,
@@ -962,7 +959,13 @@ impl Manager {
                                         None,
                                         format!("Cron queue full ({max_queued}); firing dropped"),
                                     );
+                                    continue;
                                 }
+                                tracing::warn!(
+                                    "Cron job {} is running at max_concurrent={max_concurrent}; terminating oldest run for the new one.",
+                                    name
+                                );
+                                let _ = self.apply_signal_oldest(t.id, Signal::SIGTERM);
                                 continue;
                             }
                         }
@@ -2338,6 +2341,7 @@ impl Manager {
             .map(|c| (c.stdout_logfile.clone(), c.stderr_logfile.clone()));
 
         let mut recovery: Option<(u32, u64)> = None;
+        let mut reporting_start_time: Option<u64> = None;
         {
             let Some(states) = self.registry.get_running_all_mut(&id) else {
                 return;
@@ -2348,6 +2352,7 @@ impl Manager {
             let Some(state) = states.iter_mut().find(|s| s.pid == pid) else {
                 return;
             };
+            reporting_start_time = Some(state.start_time);
             // Ignore health updates while stopping
             // Prevents Stop -> Stopping -> (health race) -> Healthy
             if state.stopping {
@@ -2455,10 +2460,8 @@ impl Manager {
                         .and_then(|c| c.health_check.as_ref())
                         .is_some_and(|h| h.is_enabled());
                     let startsecs = cfg.map(|c| c.startsecs).unwrap_or(10);
-                    let start_time = self
-                        .registry
-                        .get_running(&id)
-                        .map(|s| s.start_time)
+                    let start_time = reporting_start_time
+                        .or_else(|| self.registry.get_running(&id).map(|s| s.start_time))
                         .unwrap_or(0);
                     (has_probe, startsecs, start_time)
                 };
