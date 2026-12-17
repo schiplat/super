@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { ChevronLeft, ChevronRight } from 'lucide-vue-next';
+import { ChevronRight } from 'lucide-vue-next';
 
 const props = withDefaults(defineProps<{
   total: number;
@@ -8,11 +8,17 @@ const props = withDefaults(defineProps<{
   pageSize?: number;
   pageSizeOptions?: number[];
   disabled?: boolean;
+  /** Optional unit shown after the total, e.g. "channels". */
+  noun?: string;
+  /** Drop the outer border/padding when the caller already provides it. */
+  bare?: boolean;
 }>(), {
   page: 1,
   pageSize: 10,
   pageSizeOptions: () => [10, 20, 50, 100],
   disabled: false,
+  noun: '',
+  bare: false,
 });
 
 const emit = defineEmits<{
@@ -26,109 +32,63 @@ const displayOptions = computed(() => {
   return Array.from(opts).sort((a, b) => a - b);
 });
 
-const totalPages = computed(() => Math.ceil(props.total / props.pageSize) || 1);
-const start = computed(() => (props.total === 0 ? 0 : (props.page - 1) * props.pageSize + 1));
+const totalPages = computed(() => Math.max(1, Math.ceil(props.total / props.pageSize)));
+const currentPage = computed(() => Math.min(Math.max(props.page, 1), totalPages.value));
+const start = computed(() => (props.total === 0 ? 0 : (currentPage.value - 1) * props.pageSize + 1));
 const end = computed(() => Math.min(start.value + props.pageSize - 1, props.total));
 
-type PageItem = number | 'ellipsis';
-
-/**
- * Compact page list: show every page when few; otherwise keep first/last
- * and a small window around the current page, collapsing the middle with ….
- *
- * Examples (20 pages):
- *   p1  → 1 2 3 4 … 20
- *   p9  → 1 … 8 9 10 … 20
- *   p20 → 1 … 17 18 19 20
- */
-const pageItems = computed((): PageItem[] => {
-  const total = totalPages.value;
-  const current = Math.min(Math.max(props.page, 1), total);
-
-  // Small sets: no ellipsis.
-  if (total <= 5) {
-    return Array.from({ length: total }, (_, i) => i + 1);
-  }
-
-  // Near the start: 1 2 3 4 … N
-  if (current <= 3) {
-    return [1, 2, 3, 4, 'ellipsis', total];
-  }
-  // Near the end: 1 … N-3 N-2 N-1 N
-  if (current >= total - 2) {
-    return [1, 'ellipsis', total - 3, total - 2, total - 1, total];
-  }
-  // Middle: 1 … c-1 c c+1 … N
-  return [1, 'ellipsis', current - 1, current, current + 1, 'ellipsis', total];
-});
-
 function changePage(newPage: number) {
-  if (newPage >= 1 && newPage <= totalPages.value && !props.disabled) {
+  if (newPage >= 1 && newPage <= totalPages.value && !props.disabled && newPage !== currentPage.value) {
     emit('update:page', newPage);
   }
+}
+
+function changePageSize(e: Event) {
+  emit('update:pageSize', Number((e.target as HTMLSelectElement).value));
+  emit('update:page', 1);
 }
 </script>
 
 <template>
-  <div class="flex flex-col items-center justify-between gap-3 border-t border-border/40 px-5 py-2.5 text-[11px] text-muted-foreground sm:flex-row">
-    <div class="order-2 w-full text-center sm:order-1 sm:w-auto sm:text-left">
-      Showing <span class="tabular-nums text-foreground">{{ start }}-{{ end }}</span> of <span class="tabular-nums text-foreground">{{ total }}</span>
-    </div>
-    <div class="flex items-center justify-between sm:justify-end w-full sm:w-auto gap-3 sm:gap-4 order-1 sm:order-2 flex-wrap">
-      <div class="flex items-center gap-2">
-        <span class="whitespace-nowrap">Rows:</span>
-        <select
-          :value="pageSize"
-          @change="e => { emit('update:pageSize', Number((e.target as HTMLSelectElement).value)); emit('update:page', 1); }"
-          :disabled="disabled"
-          class="field-control field-control-sm w-16 px-2"
-        >
-          <option v-for="opt in displayOptions" :key="opt" :value="opt">{{ opt }}</option>
-        </select>
-      </div>
-      <nav class="flex items-center gap-0.5" aria-label="Pagination">
-        <button
-          type="button"
-          class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-card transition-colors hover:bg-muted/40 disabled:opacity-30"
-          :disabled="page === 1 || disabled"
-          aria-label="Previous page"
-          @click="changePage(page - 1)"
-        >
-          <ChevronLeft class="w-4 h-4 text-muted-foreground" />
-        </button>
-
-        <template v-for="(item, idx) in pageItems" :key="`${item}-${idx}`">
-          <span
-            v-if="item === 'ellipsis'"
-            class="inline-flex h-8 min-w-7 items-center justify-center px-1 text-muted-foreground/60 select-none text-xs tracking-widest"
-            aria-hidden="true"
-          >…</span>
-          <button
-            v-else
-            type="button"
-            class="inline-flex h-8 min-w-8 items-center justify-center rounded-lg border text-xs font-semibold tabular-nums transition-colors disabled:opacity-30 px-1.5"
-            :class="item === page
-              ? 'border-border bg-muted text-foreground'
-              : 'border-border bg-card text-muted-foreground hover:bg-muted/40 hover:text-foreground'"
-            :disabled="disabled"
-            :aria-label="`Page ${item}`"
-            :aria-current="item === page ? 'page' : undefined"
-            @click="changePage(item)"
-          >
-            {{ item }}
-          </button>
-        </template>
-
-        <button
-          type="button"
-          class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-card transition-colors hover:bg-muted/40 disabled:opacity-30"
-          :disabled="page === totalPages || disabled"
-          aria-label="Next page"
-          @click="changePage(page + 1)"
-        >
-          <ChevronRight class="w-4 h-4 text-muted-foreground" />
-        </button>
-      </nav>
+  <div
+    class="flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground"
+    :class="bare ? '' : 'border-t border-border/40 px-5 py-2.5'"
+  >
+    <span class="inline-flex flex-wrap items-center gap-1.5 tabular-nums">
+      <slot name="summary">
+        Showing {{ start }}–{{ end }} of {{ total }}<template v-if="noun"> {{ noun }}</template>
+      </slot>
+      <slot name="extra" />
+    </span>
+    <div class="flex items-center gap-1.5">
+      <select
+        :value="pageSize"
+        :disabled="disabled"
+        aria-label="Rows per page"
+        class="field-control field-control-sm !w-auto !text-xs"
+        @change="changePageSize"
+      >
+        <option v-for="opt in displayOptions" :key="opt" :value="opt">{{ opt }} / page</option>
+      </select>
+      <button
+        type="button"
+        class="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground disabled:opacity-35"
+        :disabled="currentPage <= 1 || disabled"
+        aria-label="Previous page"
+        @click="changePage(currentPage - 1)"
+      >
+        <ChevronRight class="w-3.5 h-3.5 rotate-180" />
+      </button>
+      <span class="px-1.5 tabular-nums">{{ currentPage }} / {{ totalPages }}</span>
+      <button
+        type="button"
+        class="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground disabled:opacity-35"
+        :disabled="currentPage >= totalPages || disabled"
+        aria-label="Next page"
+        @click="changePage(currentPage + 1)"
+      >
+        <ChevronRight class="w-3.5 h-3.5" />
+      </button>
     </div>
   </div>
 </template>

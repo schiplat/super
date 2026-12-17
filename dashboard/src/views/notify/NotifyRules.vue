@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import apiClient from '@/api/client';
 import { useAuthStore } from '@/stores/auth';
+import BasePagination from '@/components/BasePagination.vue'
 import UiButton from '@/components/ui/UiButton.vue';
 import UiDialog from '@/components/ui/UiDialog.vue';
 import { alertDialog, confirmDialog } from '@/lib/app-dialog';
@@ -83,6 +84,21 @@ const filteredRules = computed(() => {
       ].join(' ').toLowerCase();
       return haystack.includes(q);
     });
+});
+
+const rulePage = ref(1);
+const rulePageSize = ref(10);
+const pagedRules = computed(() => {
+  const start = (rulePage.value - 1) * rulePageSize.value;
+  return filteredRules.value.slice(start, start + rulePageSize.value);
+});
+
+watch([search, rulePageSize], () => {
+  rulePage.value = 1;
+});
+watch(() => filteredRules.value.length, (len) => {
+  const max = Math.max(1, Math.ceil(len / rulePageSize.value));
+  if (rulePage.value > max) rulePage.value = max;
 });
 
 const ruleHasOverlap = computed(() => form.value.sources.some(s => form.value.targets.includes(s)));
@@ -349,7 +365,7 @@ async function removeRule(rule: InhibitionRule, index: number) {
               </template>
 
               <template v-else>
-              <tr v-for="{ rule, index } in filteredRules" :key="rule.id || index" class="hover:bg-muted/25">
+              <tr v-for="{ rule, index } in pagedRules" :key="rule.id || index" class="hover:bg-muted/25">
                 <td>
                   <div class="inline-flex items-center gap-2">
                     <span class="inline-flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[7px] bg-muted text-[11px] font-semibold text-muted-foreground">
@@ -414,6 +430,12 @@ async function removeRule(rule: InhibitionRule, index: number) {
             </tbody>
           </table>
         </div>
+        <BasePagination
+          v-model:page="rulePage"
+          v-model:page-size="rulePageSize"
+          :total="filteredRules.length"
+          noun="rules"
+        />
       </div>
     </template>
 

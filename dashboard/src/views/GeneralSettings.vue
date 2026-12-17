@@ -4,8 +4,9 @@
  * `super.toml` fields. Effective precedence: Web override > super.toml >
  * default. Notify plugin settings live under Settings → Notifications.
  */
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import apiClient from '@/api/client'
+import BasePagination from '@/components/BasePagination.vue'
 import UiBadge from '@/components/ui/UiBadge.vue'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiNotice from '@/components/ui/UiNotice.vue'
@@ -60,6 +61,19 @@ const APPLY_LABELS: Record<ApplyMode, string> = {
 const loading = ref(true)
 const saving = ref(false)
 const response = ref<SettingsResponse | null>(null)
+const filePage = ref(1)
+const filePageSize = ref(10)
+const pagedReadOnly = computed(() => {
+  const rows = response.value?.read_only ?? []
+  const start = (filePage.value - 1) * filePageSize.value
+  return rows.slice(start, start + filePageSize.value)
+})
+
+watch([() => response.value?.read_only.length, filePageSize], () => {
+  const total = response.value?.read_only.length ?? 0
+  const max = Math.max(1, Math.ceil(total / filePageSize.value))
+  if (filePage.value > max) filePage.value = max
+})
 const drafts = reactive<Record<string, string>>({})
 const notice = ref<{ tone: 'info' | 'success' | 'warning' | 'danger'; text: string } | null>(null)
 
@@ -80,6 +94,7 @@ async function load() {
   try {
     const res = await apiClient.get<SettingsResponse>('/api/v1/settings')
     response.value = res.data
+    filePage.value = 1
     syncDrafts()
   } catch (error) {
     notice.value = { tone: 'danger', text: apiError(error) }
@@ -266,7 +281,7 @@ onMounted(() => {
               </tr>
             </thead>
             <tbody class="divide-y divide-border/30">
-              <tr v-for="item in response.read_only" :key="item.key">
+              <tr v-for="item in pagedReadOnly" :key="item.key">
                 <td class="py-2.5 pr-4 align-top font-mono text-xs">{{ item.key }}</td>
                 <td class="py-2.5 pr-4 align-top break-all font-mono text-xs">{{ item.value }}</td>
                 <td class="py-2.5 align-top text-xs text-muted-foreground">{{ item.note }}</td>
@@ -274,6 +289,14 @@ onMounted(() => {
             </tbody>
           </table>
         </div>
+        <BasePagination
+          v-model:page="filePage"
+          v-model:page-size="filePageSize"
+          :total="response.read_only.length"
+          noun="settings"
+          bare
+          class="mt-3 border-t border-border/40 pt-3"
+        />
       </UiSection>
     </template>
   </div>

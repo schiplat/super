@@ -8,7 +8,7 @@
  * The client secret is write-only — the API never echoes it back; typing one
  * replaces the stored value on the next "Save & apply".
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ArrowDown, ArrowUp, Check, Copy, Plus, Trash2 } from 'lucide-vue-next'
 import apiClient from '@/api/client'
@@ -72,6 +72,29 @@ const auditLoading = ref(false)
 const denied = ref<SsoDeniedIdentity[]>([])
 const deniedDays = ref(7)
 const copiedKey = ref('')
+
+// Client-side pagination for the local sessions and denied sign-in tables.
+const sessionPage = ref(1)
+const sessionPageSize = ref(10)
+const pagedSessions = computed(() => {
+  const start = (sessionPage.value - 1) * sessionPageSize.value
+  return sessions.value.slice(start, start + sessionPageSize.value)
+})
+const deniedPage = ref(1)
+const deniedPageSize = ref(10)
+const pagedDenied = computed(() => {
+  const start = (deniedPage.value - 1) * deniedPageSize.value
+  return denied.value.slice(start, start + deniedPageSize.value)
+})
+
+watch([() => sessions.value.length, sessionPageSize], () => {
+  const max = Math.max(1, Math.ceil(sessions.value.length / sessionPageSize.value))
+  if (sessionPage.value > max) sessionPage.value = max
+})
+watch([() => denied.value.length, deniedPageSize], () => {
+  const max = Math.max(1, Math.ceil(denied.value.length / deniedPageSize.value))
+  if (deniedPage.value > max) deniedPage.value = max
+})
 
 /** Live gate facts from /auth/status (secret source) — best-effort probe. */
 const authStatus = ref<{ token_management: boolean; secret_source: string | null } | null>(null)
@@ -861,7 +884,7 @@ onMounted(async () => {
                 </thead>
                 <tbody>
                   <tr
-                    v-for="row in denied"
+                    v-for="row in pagedDenied"
                     :key="row.sub || row.email || ''"
                     class="border-b border-border/40 last:border-0"
                   >
@@ -879,6 +902,14 @@ onMounted(async () => {
                   </tr>
                 </tbody>
               </table>
+              <BasePagination
+                v-model:page="deniedPage"
+                v-model:page-size="deniedPageSize"
+                :total="denied.length"
+                noun="identities"
+                bare
+                class="mt-3 border-t border-border/40 pt-3"
+              />
             </div>
           </div>
         </div>
@@ -892,7 +923,7 @@ onMounted(async () => {
         empty="No active sessions"
       >
         <tr
-          v-for="session in sessions"
+          v-for="session in pagedSessions"
           :key="session.id"
           class="border-b border-border/40 last:border-0 hover:bg-muted/40"
         >
@@ -925,6 +956,15 @@ onMounted(async () => {
             </UiButton>
           </td>
         </tr>
+        <template #footer>
+          <BasePagination
+            v-model:page="sessionPage"
+            v-model:page-size="sessionPageSize"
+            :total="sessions.length"
+            noun="sessions"
+            bare
+          />
+        </template>
       </UiDataTable>
 
       <UiDataTable
@@ -960,6 +1000,8 @@ onMounted(async () => {
             :page="auditPage"
             :page-size="auditPageSize"
             :disabled="auditLoading"
+            noun="events"
+            bare
             @update:page="changeAuditPage"
             @update:page-size="changeAuditPageSize"
           />

@@ -433,6 +433,8 @@ onMounted(() => {
           :total="total"
           :page-size-options="[25, 50, 100, 200]"
           :disabled="loading"
+          noun="records"
+          bare
         />
       </template>
     </UiDataTable>

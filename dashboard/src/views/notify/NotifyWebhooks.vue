@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import apiClient from '@/api/client';
 import { useAuthStore } from '@/stores/auth';
+import BasePagination from '@/components/BasePagination.vue'
 import UiSwitch from '@/components/ui/UiSwitch.vue';
 import UiButton from '@/components/ui/UiButton.vue';
 import UiDialog from '@/components/ui/UiDialog.vue';
@@ -152,6 +153,21 @@ const filteredChannels = computed(() => {
       .toLowerCase();
     return haystack.includes(q);
   });
+});
+
+const channelPage = ref(1);
+const channelPageSize = ref(10);
+const pagedChannels = computed(() => {
+  const start = (channelPage.value - 1) * channelPageSize.value;
+  return filteredChannels.value.slice(start, start + channelPageSize.value);
+});
+
+watch([search, platformFilter, channelPageSize], () => {
+  channelPage.value = 1;
+});
+watch(() => filteredChannels.value.length, (len) => {
+  const max = Math.max(1, Math.ceil(len / channelPageSize.value));
+  if (channelPage.value > max) channelPage.value = max;
 });
 
 function triggerSummary(ch: ChannelConfig): { labels: string[]; extra: number } {
@@ -476,7 +492,7 @@ async function removeChannel(ch: ChannelConfig) {
             </template>
 
             <template v-else>
-            <tr v-for="ch in filteredChannels" :key="ch.id" class="hover:bg-muted/25">
+            <tr v-for="ch in pagedChannels" :key="ch.id" class="hover:bg-muted/25">
               <td>
                 <div class="cell-main">{{ ch.name || 'Untitled' }}</div>
                 <div class="cell-meta mt-0.5 flex items-center gap-1.5">
@@ -561,6 +577,12 @@ async function removeChannel(ch: ChannelConfig) {
           </tbody>
         </table>
       </div>
+      <BasePagination
+        v-model:page="channelPage"
+        v-model:page-size="channelPageSize"
+        :total="filteredChannels.length"
+        noun="channels"
+      />
     </div>
 
     <!-- Create / Edit modal -->

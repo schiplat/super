@@ -12,6 +12,7 @@ import { useAuthStore } from '@/stores/auth';
 import apiClient from '@/api/client';
 import { API_PATHS } from '@/api/paths';
 import cronstrue from 'cronstrue';
+import BasePagination from '@/components/BasePagination.vue'
 import EventTimeline from '@/components/EventTimeline.vue';
 import LogTerminal from '@/components/LogTerminal.vue';
 import StatusBadge from '@/components/StatusBadge.vue';
@@ -96,6 +97,18 @@ const hasHooks = computed(() => {
 });
 
 const resourceLimits = computed(() => detailData.value?.config.resource_limits);
+const envPage = ref(1);
+const envPageSize = ref(10);
+const envEntries = computed(() => Object.entries(detailData.value?.config.env || {}));
+const pagedEnvEntries = computed(() => {
+  const start = (envPage.value - 1) * envPageSize.value;
+  return envEntries.value.slice(start, start + envPageSize.value);
+});
+watch(() => props.processId, () => { envPage.value = 1; });
+watch([() => envEntries.value.length, envPageSize], () => {
+  const max = Math.max(1, Math.ceil(envEntries.value.length / envPageSize.value));
+  if (envPage.value > max) envPage.value = max;
+});
 const hasResourceLimits = computed(() => {
   const rl = resourceLimits.value; if (!rl) return false; return (rl.cpu_quota != null && rl.cpu_quota > 0) || (rl.memory_limit != null && rl.memory_limit > 0);
 });
@@ -633,13 +646,21 @@ function formatUptime(sec?: number): string {
                   <table class="data-table">
                     <thead><tr><th class="w-1/3 pl-4">Key</th><th class="pl-4">Value</th></tr></thead>
                     <tbody class="font-mono text-xs">
-                      <tr v-for="(val, key) in detailData.config.env" :key="key" class="even:bg-muted/45 hover:bg-muted/60 transition-colors">
+                      <tr v-for="([key, val]) in pagedEnvEntries" :key="key" class="even:bg-muted/45 hover:bg-muted/60 transition-colors">
                         <td class="pl-4 font-semibold text-foreground/80 py-2.5">{{ key }}</td>
                         <td class="pl-4 text-muted-foreground break-all py-2.5">{{ val }}</td>
                       </tr>
                     </tbody>
                   </table>
                 </div>
+                <BasePagination
+                  v-model:page="envPage"
+                  v-model:page-size="envPageSize"
+                  :total="envEntries.length"
+                  noun="variables"
+                  bare
+                  class="border-t border-border/40 px-4 py-2"
+                />
               </div>
             </section>
 

@@ -13,6 +13,7 @@ import apiClient from '@/api/client'
 import { useAuthStore } from '@/stores/auth'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiDataTable from '@/components/ui/UiDataTable.vue'
+import BasePagination from '@/components/BasePagination.vue'
 import type { DataColumn } from '@/types/ui'
 import UiDialog from '@/components/ui/UiDialog.vue'
 import UiField from '@/components/ui/UiField.vue'
@@ -28,6 +29,26 @@ const canRenew = computed(() => true)
 
 const tokens = ref<ApiTokenInfo[]>([])
 const loading = ref(true)
+
+/** Client-side pagination for the token list (matches the Delivery table footer). */
+const tokenPage = ref(1)
+const tokenPageSize = ref(10)
+const pagedTokens = computed(() => {
+  const start = (tokenPage.value - 1) * tokenPageSize.value
+  return tokens.value.slice(start, start + tokenPageSize.value)
+})
+
+watch(tokenPageSize, () => {
+  tokenPage.value = 1
+})
+
+watch(
+  () => tokens.value.length,
+  (total) => {
+    const totalPages = Math.max(1, Math.ceil(total / tokenPageSize.value))
+    if (tokenPage.value > totalPages) tokenPage.value = totalPages
+  },
+)
 
 const showCreateToken = ref(false)
 const newTokenName = ref('')
@@ -362,7 +383,7 @@ onMounted(() => {
         </div>
       </template>
       <tr
-        v-for="token in tokens"
+        v-for="token in pagedTokens"
         :key="token.id"
         class="border-b border-border/40 last:border-0 hover:bg-muted/40"
         :class="isCurrentSession(token.token_prefix) ? 'bg-muted/40' : ''"
@@ -429,6 +450,15 @@ onMounted(() => {
           </UiButton>
         </td>
       </tr>
+      <template #footer>
+        <BasePagination
+          v-model:page="tokenPage"
+          v-model:page-size="tokenPageSize"
+          :total="tokens.length"
+          noun="tokens"
+          bare
+        />
+      </template>
     </UiDataTable>
 
     <UiDialog
