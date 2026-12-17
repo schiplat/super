@@ -8,7 +8,7 @@ import { alertDialog, confirmDialog } from '@/lib/app-dialog';
 import { ref, onMounted, onUnmounted, computed, inject, watch, type Ref } from 'vue';
 import {
   Bell, Search, Send, Pencil, Trash2, ExternalLink,
-  Link as LinkIcon, Lock, Plus, Zap, Timer, Layers,
+  Link as LinkIcon, Lock, Plus, Zap, Timer, Layers, ChevronDown,
 } from 'lucide-vue-next';
 import {
   type NotificationConfig, type ChannelConfig, type NotifyStats,
@@ -114,6 +114,7 @@ const saving = ref(false);
 const testingId = ref<string | null>(null);
 const modalOpen = ref(false);
 const modalMode = ref<'create' | 'edit'>('create');
+const advancedOpen = ref(false);
 const form = ref<ChannelConfig>(blankChannel());
 const formHeaders = ref<{ key: string; value: string }[]>([{ key: '', value: '' }]);
 const search = ref('');
@@ -210,12 +211,13 @@ async function fetchConfig(showSpinner: boolean) {
 // Keep the header action in sync with the resolved role: on a hard refresh the
 // profile loads after this page mounts, so setting it once in onMounted misses
 // Admin/Operator and the Create button never appears.
+let ownedHeaderAction: NotifyHeaderAction = null;
 watch(
   canEdit,
   (editable) => {
-    if (headerAction) {
-      headerAction.value = editable ? { label: 'New Webhook', onClick: openCreate } : null;
-    }
+    if (!headerAction) return;
+    ownedHeaderAction = editable ? { label: 'New Webhook', onClick: openCreate } : null;
+    headerAction.value = ownedHeaderAction;
   },
   { immediate: true },
 );
@@ -225,7 +227,11 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
-  if (headerAction) headerAction.value = null;
+  // Only clear our own action: when switching tabs the next page may install
+  // its action before this component's unmount runs.
+  if (headerAction && headerAction.value === ownedHeaderAction) {
+    headerAction.value = null;
+  }
 });
 
 // ---------------------------------------------------------------- modal
@@ -239,6 +245,7 @@ function openCreate() {
   if (!authStore.canOperate) return;
   form.value = blankChannel();
   initFormHeaders(form.value);
+  advancedOpen.value = false;
   modalMode.value = 'create';
   modalOpen.value = true;
 }
@@ -247,6 +254,7 @@ function openEdit(ch: ChannelConfig) {
   if (!authStore.canOperate) return;
   form.value = normalizeChannel(ch);
   initFormHeaders(form.value);
+  advancedOpen.value = false;
   modalMode.value = 'edit';
   modalOpen.value = true;
 }
@@ -690,10 +698,27 @@ async function removeChannel(ch: ChannelConfig) {
           </label>
         </section>
 
-        <!-- Advanced: custom body template -->
-        <section>
-          <h4 class="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">Advanced</h4>
-          <div class="space-y-1.5">
+        <!-- Advanced: collapsible custom body template -->
+        <section class="rounded-xl border border-border/60">
+          <button
+            type="button"
+            class="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left"
+            :aria-expanded="advancedOpen"
+            aria-controls="wh-advanced-panel"
+            @click="advancedOpen = !advancedOpen"
+          >
+            <span class="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+              Advanced
+              <span v-if="form.template" class="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium normal-case tracking-normal text-primary">
+                Custom template
+              </span>
+            </span>
+            <ChevronDown
+              class="w-3.5 h-3.5 shrink-0 text-muted-foreground transition-transform"
+              :class="{ 'rotate-180': advancedOpen }"
+            />
+          </button>
+          <div v-if="advancedOpen" id="wh-advanced-panel" class="space-y-1.5 border-t border-border/40 px-3 py-3">
             <label for="wh-template" class="flex items-center gap-1.5 text-xs text-muted-foreground">
               Custom template
               <span class="text-[11px] text-muted-foreground/60">Handlebars · optional</span>

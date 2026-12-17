@@ -116,12 +116,13 @@ async function fetchConfig(showSpinner: boolean) {
 
 // React to the profile loading after mount (hard refresh): setting the header
 // action once in onMounted would leave the button missing for Admin/Operator.
+let ownedHeaderAction: NotifyHeaderAction = null;
 watch(
   canEdit,
   (editable) => {
-    if (headerAction) {
-      headerAction.value = editable ? { label: 'New Rule', onClick: openCreate } : null;
-    }
+    if (!headerAction) return;
+    ownedHeaderAction = editable ? { label: 'New Rule', onClick: openCreate } : null;
+    headerAction.value = ownedHeaderAction;
   },
   { immediate: true },
 );
@@ -131,7 +132,11 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
-  if (headerAction) headerAction.value = null;
+  // Only clear our own action: when switching tabs the next page may install
+  // its action before this component's unmount runs.
+  if (headerAction && headerAction.value === ownedHeaderAction) {
+    headerAction.value = null;
+  }
 });
 
 // ---------------------------------------------------------------- modal

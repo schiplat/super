@@ -242,7 +242,6 @@ onMounted(async () => {
 
 onUnmounted(() => {
   if (searchTimer) clearTimeout(searchTimer);
-  if (headerAction) headerAction.value = null;
 });
 </script>
 
