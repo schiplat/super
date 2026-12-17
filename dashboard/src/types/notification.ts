@@ -25,8 +25,8 @@ export interface ChannelConfig {
 
   /** Deprecated — use strategy instead */
   cooldown_secs: number;
-  /** Notification delivery strategy */
-  strategy: ThrottleStrategy;
+  /** Notification delivery strategy (absent = legacy cooldown_secs / immediate) */
+  strategy?: ThrottleStrategy;
 }
 
 export const NOTIFICATION_TYPES = [

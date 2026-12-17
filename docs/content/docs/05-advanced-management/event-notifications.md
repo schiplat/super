@@ -390,6 +390,7 @@ When embedding values inside a JSON body, use `{{ json_quote ... }}`: it seriali
 
 - **Strings** — `{{ json_quote rendered_markdown }}` renders a quoted, escaped JSON string (including the surrounding quotes).
 - **Objects** — `{{ json_quote payload }}` renders the raw event payload as a JSON object.
+- **Multiple arguments** — concatenated as strings before quoting, e.g. `{{ json_quote "Superd Alert: " payload.program_name }}` renders `"Superd Alert: my-api"` (used by built-in presets so quotes/newlines in values cannot break the JSON body).
 
 ```handlebars
 {

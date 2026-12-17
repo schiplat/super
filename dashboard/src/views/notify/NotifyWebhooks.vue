@@ -86,21 +86,24 @@ function ensureStrategyDefaults(ch: ChannelConfig) {
       ? { mode: 'cooldown', cooldown_secs: ch.cooldown_secs }
       : { mode: 'immediate' };
   }
-  if (ch.strategy.mode === 'cooldown') {
-    const n = ch.strategy.cooldown_secs ?? ch.cooldown_secs;
-    ch.strategy.cooldown_secs = n && n > 0 ? n : DEFAULT_COOLDOWN_SECS;
+  const strategy = ch.strategy;
+  if (strategy.mode === 'cooldown') {
+    const n = strategy.cooldown_secs ?? ch.cooldown_secs;
+    strategy.cooldown_secs = n && n > 0 ? n : DEFAULT_COOLDOWN_SECS;
   }
-  if (ch.strategy.mode === 'batch') {
-    ch.strategy.window_secs = ch.strategy.window_secs && ch.strategy.window_secs > 0
-      ? ch.strategy.window_secs
+  if (strategy.mode === 'batch') {
+    strategy.window_secs = strategy.window_secs && strategy.window_secs > 0
+      ? strategy.window_secs
       : DEFAULT_WINDOW_SECS;
-    ch.strategy.max_events = ch.strategy.max_events && ch.strategy.max_events > 0
-      ? ch.strategy.max_events
+    strategy.max_events = strategy.max_events && strategy.max_events > 0
+      ? strategy.max_events
       : DEFAULT_MAX_EVENTS;
   }
 }
 
-function normalizeChannel(ch: ChannelConfig): ChannelConfig {
+type ChannelForm = ChannelConfig & { strategy: NonNullable<ChannelConfig['strategy']> };
+
+function normalizeChannel(ch: ChannelConfig): ChannelForm {
   const out: ChannelConfig = JSON.parse(JSON.stringify(ch));
   out.type = getTypeInfo(out.type).value as ChannelConfig['type'];
   out.triggers = Array.isArray(out.triggers) ? out.triggers : [];
@@ -108,10 +111,10 @@ function normalizeChannel(ch: ChannelConfig): ChannelConfig {
   out.config.headers = out.config.headers || {};
   out.template = out.template ?? null;
   ensureStrategyDefaults(out);
-  return out;
+  return out as ChannelForm;
 }
 
-function blankChannel(): ChannelConfig {
+function blankChannel(): ChannelForm {
   return {
     id: uuidv4(),
     name: '',
@@ -133,7 +136,7 @@ const testingId = ref<string | null>(null);
 const modalOpen = ref(false);
 const modalMode = ref<'create' | 'edit'>('create');
 const advancedOpen = ref(false);
-const form = ref<ChannelConfig>(blankChannel());
+const form = ref<ChannelForm>(blankChannel());
 const formHeaders = ref<{ key: string; value: string }[]>([{ key: '', value: '' }]);
 const search = ref('');
 const platformFilter = ref('');
@@ -200,12 +203,12 @@ function triggerSummary(ch: ChannelConfig): { labels: string[]; extra: number } 
 function strategySummary(ch: ChannelConfig): { label: string; sub: string } {
   const mode = ch.strategy?.mode || (ch.cooldown_secs > 0 ? 'cooldown' : 'immediate');
   if (mode === 'cooldown') {
-    return { label: 'Cooldown', sub: `${ch.strategy.cooldown_secs ?? ch.cooldown_secs ?? DEFAULT_COOLDOWN_SECS}s between sends` };
+    return { label: 'Cooldown', sub: `${ch.strategy?.cooldown_secs ?? ch.cooldown_secs ?? DEFAULT_COOLDOWN_SECS}s between sends` };
   }
   if (mode === 'batch') {
     return {
       label: 'Batch',
-      sub: `${ch.strategy.window_secs ?? DEFAULT_WINDOW_SECS}s window · max ${ch.strategy.max_events ?? DEFAULT_MAX_EVENTS}`,
+      sub: `${ch.strategy?.window_secs ?? DEFAULT_WINDOW_SECS}s window · max ${ch.strategy?.max_events ?? DEFAULT_MAX_EVENTS}`,
     };
   }
   return { label: 'Immediate', sub: 'Every event' };
