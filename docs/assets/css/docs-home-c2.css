@@ -10,13 +10,15 @@ html.dark:has(.home-c2) body{background:#faf6ef !important}
 .content--home-wide:has(.home-c2){max-width:none !important;width:100%;margin:0;padding:0}
 .docs-home--c2{max-width:none;margin:0;padding:0;width:100%}
 
-/* EN C2 preview: align top navbar inner box with the homepage .wrap (maxw + pad) */
-html:lang(en):has(.home-c2){--c2-shell-maxw:1160px;--c2-shell-pad:28px}
-@media(max-width:640px){html:lang(en):has(.home-c2){--c2-shell-pad:20px}}
-@media(min-width:1440px){html:lang(en):has(.home-c2){--c2-shell-maxw:1320px;--c2-shell-pad:36px}}
-@media(min-width:1720px){html:lang(en):has(.home-c2){--c2-shell-maxw:1520px;--c2-shell-pad:44px}}
-@media(min-width:2200px){html:lang(en):has(.home-c2){--c2-shell-maxw:1720px;--c2-shell-pad:56px}}
-html:lang(en):has(.home-c2) .hextra-max-navbar-width{max-width:var(--c2-shell-maxw);padding-left:var(--c2-shell-pad);padding-right:var(--c2-shell-pad)}
+/* C2 homepages: align top navbar inner box with the homepage .wrap (maxw + pad).
+   Scoped by :has(.home-c2), which only exists on C2 home pages, so docs pages
+   keep Hextra's own 90rem navbar / 72rem content widths untouched. */
+html:has(.home-c2){--c2-shell-maxw:1160px;--c2-shell-pad:28px}
+@media(max-width:640px){html:has(.home-c2){--c2-shell-pad:20px}}
+@media(min-width:1440px){html:has(.home-c2){--c2-shell-maxw:1320px;--c2-shell-pad:36px}}
+@media(min-width:1720px){html:has(.home-c2){--c2-shell-maxw:1520px;--c2-shell-pad:44px}}
+@media(min-width:2200px){html:has(.home-c2){--c2-shell-maxw:1720px;--c2-shell-pad:56px}}
+html:has(.home-c2) .hextra-max-navbar-width{max-width:var(--c2-shell-maxw);padding-left:var(--c2-shell-pad);padding-right:var(--c2-shell-pad)}
 .home-c2{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:16px;line-height:1.64;-webkit-font-smoothing:antialiased;position:relative;width:100%}
 .home-c2 a{text-decoration:none}
 .home-c2 a:focus-visible,.home-c2 button:focus-visible{outline:2px solid var(--brand-bright);outline-offset:2px}
