@@ -28,7 +28,7 @@ Control de procesos que puedes<br><em>consultar, cambiar</em> y confiar
 </div>
 
 <div class="hero-card">
-<img src="/images/stack_flow.gif" alt="Super orquestando un stack de servicios" loading="eager" />
+<img src="/images/_super_flow.gif" alt="Super orquestando un stack de servicios" loading="eager" />
 <div class="hero-card-caption">Stack arrancando en orden de dependencias — los upstream pasan health checks antes de iniciar dependientes.</div>
 </div>
 </div>

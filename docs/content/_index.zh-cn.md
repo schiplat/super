@@ -29,7 +29,7 @@ toc: false
 </div>
 
 <div class="hero-card">
-<img src="/images/stack_flow.gif" alt="Super 编排服务栈" loading="eager" />
+<img src="/images/_super_flow.gif" alt="Super 编排服务栈" loading="eager" />
 <div class="hero-card-caption">服务栈按依赖顺序启动 —— 上游通过健康检查后，依赖项才会启动。</div>
 </div>
 </div>

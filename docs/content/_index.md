@@ -31,7 +31,7 @@ toc: false
 </div>
 
 <div class="hero-card">
-<img src="/images/stack_flow.gif" alt="Super orchestrating a service stack" loading="eager" />
+<img src="/images/_super_flow.gif" alt="Super orchestrating a service stack" loading="eager" />
 <div class="hero-card-caption">Service stack booting in dependency order — upstreams pass health checks before dependents start.</div>
 </div>
 </div>

@@ -28,7 +28,7 @@ toc: false
 </div>
 
 <div class="hero-card">
-<img src="/images/stack_flow.gif" alt="Super がサービススタックをオーケストレーション" loading="eager" />
+<img src="/images/_super_flow.gif" alt="Super がサービススタックをオーケストレーション" loading="eager" />
 <div class="hero-card-caption">依存順でサービススタックが起動 — 上流のヘルスチェック通過後に依存先が起動します。</div>
 </div>
 </div>
