@@ -319,7 +319,7 @@ html.dark:has(.home-c2) body{background:#faf6ef !important}
 .home-c2 .contact-alt li::before{content:"";position:absolute;left:0;top:.68em;width:6px;height:6px;border-radius:50%;background:var(--brand)}
 .home-c2 .contact-alt a{color:var(--brand-dark);font-weight:600;text-decoration:none}
 .home-c2 .contact-alt a:hover{text-decoration:underline}
-.home-c2 .contact-form{background:var(--bg);border:1px solid rgba(31,22,18,.1);border-radius:var(--radius);
+.home-c2 .contact-form{border-radius:var(--radius);
     padding:clamp(20px,2.6vw,28px);box-shadow:var(--shadow-sm);margin:0}
 .home-c2 .contact-row{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 @media(max-width:560px){.home-c2 .contact-row{grid-template-columns:1fr;gap:0}}
