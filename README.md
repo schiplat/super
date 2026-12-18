@@ -21,9 +21,9 @@ Super is a modern replacement for tools like [Supervisor](https://supervisord.or
 The binary ships with an embedded web Dashboard — no separate install:
 
 <p align="center">
-  <img src="docs/static/images/_super_flow.gif" alt="Super Dashboard — interactive walkthrough" width="900" />
+  <img src="docs/static/images/_super_flow.gif" alt="Super Web UI — full feature preview" width="900" />
 </p>
-<p align="center"><sub>Dashboard walkthrough: overview, programs, live logs, and metrics at a glance.</sub></p>
+<p align="center"><sub>A full preview of the Super Web UI — the embedded Dashboard, end to end: overview, programs, live logs, events, metrics, settings, and more.</sub></p>
 
 ## Quick Start
 
