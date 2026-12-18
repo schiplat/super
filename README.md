@@ -21,14 +21,9 @@ Super is a modern replacement for tools like [Supervisor](https://supervisord.or
 The binary ships with an embedded web Dashboard — no separate install:
 
 <p align="center">
-  <img src="docs/static/images/super_overview.png" alt="Super Dashboard — process overview" width="900" />
+  <img src="docs/static/images/_super_flow.gif" alt="Super Dashboard — interactive walkthrough" width="900" />
 </p>
-<p align="center"><sub>Process overview: state, CPU / memory, restarts, and health at a glance.</sub></p>
-
-<p align="center">
-  <img src="docs/static/images/program_error.png" alt="Super Dashboard — live log tails" width="900" />
-</p>
-<p align="center"><sub>Per-program live log tail and history from the same screen.</sub></p>
+<p align="center"><sub>Dashboard walkthrough: overview, programs, live logs, and metrics at a glance.</sub></p>
 
 ## Quick Start
 
