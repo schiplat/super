@@ -69,6 +69,6 @@ tempfile = "3.8"
 anyhow = "1.0"
 wiremock = "0.6"
 tower = { version = "0.5", features = ["util"] }
-jsonwebtoken = "9"
+jsonwebtoken = "12"
 base64 = { workspace = true }
 common = { path = "../common" }

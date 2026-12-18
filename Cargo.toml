@@ -39,7 +39,7 @@ tracing = "0.1"
 tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 # JWT verification (OIDC ID tokens)
-jsonwebtoken = "9"
+jsonwebtoken = "12"
 # Web & HTTP
 axum = { version = "0.8.1", features = ["ws", "macros"] }
 tower-http = { version = "0.7.1", features = ["cors", "fs", "trace"] }
