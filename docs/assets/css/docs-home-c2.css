@@ -309,3 +309,33 @@ html.dark:has(.home-c2) body{background:#faf6ef !important}
 .home-c2 .b-card h3{font-size:1.14rem}
 .home-c2 .b-card p{font-size:.9rem}
 .home-c2 .mini-code{font-size:.76rem}}
+
+/* Contact section (migrated from the original homepage, C2 palette) */
+.home-c2 .contact-section{background:#fff;border-top:1px solid rgba(31,22,18,.08)}
+.home-c2 .contact-grid{display:grid;grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr);gap:clamp(28px,4vw,56px);align-items:start}
+@media(max-width:860px){.home-c2 .contact-grid{grid-template-columns:1fr}}
+.home-c2 .contact-alt{list-style:none;margin:22px 0 0;padding:0;display:flex;flex-direction:column;gap:9px;font-size:.89rem;line-height:1.6;color:var(--muted)}
+.home-c2 .contact-alt li{padding-left:16px;position:relative}
+.home-c2 .contact-alt li::before{content:"";position:absolute;left:0;top:.68em;width:6px;height:6px;border-radius:50%;background:var(--brand)}
+.home-c2 .contact-alt a{color:var(--brand-dark);font-weight:600;text-decoration:none}
+.home-c2 .contact-alt a:hover{text-decoration:underline}
+.home-c2 .contact-form{background:var(--bg);border:1px solid rgba(31,22,18,.1);border-radius:var(--radius);
+    padding:clamp(20px,2.6vw,28px);box-shadow:var(--shadow-sm);margin:0}
+.home-c2 .contact-row{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:560px){.home-c2 .contact-row{grid-template-columns:1fr;gap:0}}
+.home-c2 .contact-field{margin-bottom:14px}
+.home-c2 .contact-field label{display:block;font-size:.78rem;font-weight:650;color:var(--ink);margin-bottom:6px}
+.home-c2 .contact-field input,
+.home-c2 .contact-field select,
+.home-c2 .contact-field textarea{width:100%;box-sizing:border-box;font:inherit;font-size:.9rem;color:var(--ink);
+    background:#fff;border:1px solid rgba(31,22,18,.14);border-radius:8px;padding:10px 12px;
+    transition:border-color .15s,box-shadow .15s}
+.home-c2 .contact-field textarea{resize:vertical;min-height:7rem}
+.home-c2 .contact-field input:focus,
+.home-c2 .contact-field select:focus,
+.home-c2 .contact-field textarea:focus{outline:none;border-color:var(--brand);box-shadow:0 0 0 3px rgba(228,87,46,.14)}
+.home-c2 .contact-submit{width:100%;margin-top:2px;border:0;cursor:pointer;font-family:inherit;font-size:.9rem}
+.home-c2 .contact-submit:disabled{opacity:.65;cursor:not-allowed}
+.home-c2 .contact-status{min-height:1.25rem;margin:10px 0 0;font-size:.84rem;color:var(--muted)}
+.home-c2 .contact-status.ok{color:var(--brand-dark)}
+.home-c2 .contact-status.err{color:#dc2626}
