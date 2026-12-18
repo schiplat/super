@@ -9,6 +9,14 @@ html:has(.home-c2) body{background:#faf6ef !important}
 html.dark:has(.home-c2) body{background:#faf6ef !important}
 .content--home-wide:has(.home-c2){max-width:none !important;width:100%;margin:0;padding:0}
 .docs-home--c2{max-width:none;margin:0;padding:0;width:100%}
+
+/* EN C2 preview: align top navbar inner box with the homepage .wrap (maxw + pad) */
+html:lang(en):has(.home-c2){--c2-shell-maxw:1160px;--c2-shell-pad:28px}
+@media(max-width:640px){html:lang(en):has(.home-c2){--c2-shell-pad:20px}}
+@media(min-width:1440px){html:lang(en):has(.home-c2){--c2-shell-maxw:1320px;--c2-shell-pad:36px}}
+@media(min-width:1720px){html:lang(en):has(.home-c2){--c2-shell-maxw:1520px;--c2-shell-pad:44px}}
+@media(min-width:2200px){html:lang(en):has(.home-c2){--c2-shell-maxw:1720px;--c2-shell-pad:56px}}
+html:lang(en):has(.home-c2) .hextra-max-navbar-width{max-width:var(--c2-shell-maxw);padding-left:var(--c2-shell-pad);padding-right:var(--c2-shell-pad)}
 .home-c2{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:16px;line-height:1.64;-webkit-font-smoothing:antialiased;position:relative;width:100%}
 .home-c2 a{text-decoration:none}
 .home-c2 a:focus-visible,.home-c2 button:focus-visible{outline:2px solid var(--brand-bright);outline-offset:2px}
@@ -271,6 +279,12 @@ html.dark:has(.home-c2) body{background:#faf6ef !important}
 .home-c2 .cta-band .btn--quiet:hover{background:rgba(255,255,255,.17)}
 .home-c2 .cta-fine{margin-top:20px;font-size:.77rem;color:#b79f92;display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center}
 .home-c2 .cta-fine code{color:#e8cfc0;background:rgba(255,255,255,.08);padding:1px 5px;border-radius:4px}
+.home-c2 .cta-foot{margin-top:clamp(36px,4.4vw,52px);padding-top:18px;border-top:1px solid rgba(255,255,255,.12);
+    display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 24px;
+    font-size:.78rem;color:#b79f92}
+.home-c2 .cta-foot nav{display:flex;gap:20px}
+.home-c2 .cta-foot a{color:#d5c1b4}
+.home-c2 .cta-foot a:hover{color:#fff;text-decoration:underline}
 @media(min-width:1440px){.home-c2{--maxw:1320px}
 .home-c2 .wrap{padding:0 36px}
 .home-c2 .hero{padding:104px 0 112px}
