@@ -1,6 +1,7 @@
 {{ define "main" }}
+  {{- $isC2 := eq .Params.homeLayout "c2" -}}
   {{- $homeCss := "" -}}
-  {{- with resources.Get "css/docs-home.css" -}}
+  {{- with resources.Get (cond $isC2 "css/docs-home-c2.css" "css/docs-home.css") -}}
     {{- if hugo.IsProduction -}}
       {{- $homeCss = (. | minify).Content -}}
     {{- else -}}
@@ -28,8 +29,12 @@
         {{ if .Title }}<h1 class="hx:text-center hx:mt-2 hx:text-4xl hx:font-bold hx:tracking-tight hx:text-slate-900 hx:dark:text-slate-100">{{ .Title }}</h1>{{ end }}
         <div class="content{{ if $full }} content--home-wide{{ end }}">
           {{- with $homeCss -}}<style>{{ . | safeCSS }}</style>{{- end -}}
-          <div class="docs-home not-prose{{ if $full }} docs-home--wide{{ end }}">
-            {{ .Content }}
+          <div class="docs-home not-prose{{ if $isC2 }} docs-home--c2{{ else if $full }} docs-home--wide{{ end }}">
+            {{- if $isC2 -}}
+              {{ partial "home-c2/en.html" . }}
+            {{- else -}}
+              {{ .Content }}
+            {{- end -}}
           </div>
         </div>
       </main>

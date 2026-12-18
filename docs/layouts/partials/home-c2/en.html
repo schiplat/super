@@ -1,0 +1,394 @@
+{{- /* English homepage (layout: c2) — rendered only when content/_index.md sets `homeLayout: c2`. */ -}}
+<div class="home-c2">
+<section class="hero">
+  <div class="wrap">
+    <div class="hero-grid">
+      <div>
+        <div class="hero-kicker">Open-source process manager</div>
+        <h1>The core is free.<br><span class="hl">Only two plugins are paid.</span></h1>
+        <p class="hero-lead">Super is an API-first process manager for any executable. <strong>Auth, SSO, RBAC, the audit log, the dashboard, and the whole orchestration engine are built into the open-source <code>superd</code> binary.</strong> Licensing covers just two optional add-ons — and everything works without them.</p>
+        <div class="hero-actions">
+          <a class="btn btn--brand" href="/docs/01-getting-started/quick-start/">Start free</a>
+          <a class="btn btn--ghost-dark" href="https://github.com/schiplat/super" target="_blank" rel="noopener">View on GitHub</a>
+        </div>
+        <p class="hero-meta">MIT licensed · $0 core, forever · no license key · 2 optional paid plugins</p>
+      </div>
+
+      <div class="terminal" aria-label="Example core-only install">
+        <div class="term-head">
+          <span class="term-dots"><i></i><i></i><i></i></span>
+          <span class="path">core-only install</span>
+          <span class="badge">example session</span>
+          <button class="term-replay" type="button" hidden>replay</button>
+        </div>
+<pre><span class="row"><span class="p">$</span> <span class="cmd">superd --version</span></span><span class="row dim">superd 1.10.0</span><span class="row"><span class="p">$</span> <span class="cmd">super apply -f stack.toml</span></span><span class="row cm"># "Stack applied successfully."</span><span class="row"><span class="p">$</span> <span class="cmd">super list</span></span><span class="row"><span class="name">api-server</span>  <span class="ok">healthy</span>  4821  up 3h12m</span><span class="row"><span class="name">worker</span>      <span class="ok">healthy</span>  4890  up 2h48m</span><span class="row"><span class="p">$</span> <span class="cmd">super info api-server</span></span><span class="row dim">pid 4821 · restarts 0 · health http 200</span><span class="row"><span class="p">$</span> <span class="cmd">super logs api-server --tail 1</span></span><span class="row dim">INFO  listening on 0.0.0.0:8080</span><span class="row"><span class="p">$</span> <span class="cmd">super restart api-server --wait-healthy</span></span><span class="row cm">Success: 1, Failed: 0</span><span class="row"><span class="k">plugins</span> <span class="accent">0 of 2 paid plugins loaded</span></span><span class="row"><span class="k">license</span> none required</span></pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="boundary" id="boundary">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2 class="sec-title">One line. Everything above it is free.</h2>
+      <p class="sec-lead">No confusing tiers and no locked basics. The MIT core is the complete process manager. Licensing applies to <strong>exactly two add-ons</strong> — Event Notifications and Resource Isolation.</p>
+    </div>
+
+    <div class="boundary-grid">
+      <article class="panel panel--core">
+        <div class="panel-top">
+          <span class="tag tag--core">Free &amp; open source</span>
+          <span class="side">MIT · inside the superd binary</span>
+        </div>
+        <h3>Everything in the core</h3>
+        <p class="sub">Install the binary and every capability here is available. No license key, no seat limits, no expiration.</p>
+
+        <ul class="core-list">
+          <li><div><b>Process supervision</b><span class="t">Any executable — Node.js, Python, Go, Rust, shell. Declarative TOML or JSON, converged with <code>super apply</code>.</span></div></li>
+          <li><div><b>Health checks &amp; recovery</b><span class="t">TCP, HTTP, and exec probes; <code>autorestart</code>, exit codes, backoff, and bounded restarts.</span></div></li>
+          <li><div><b>Dependency orchestration</b><span class="t">Startup order and health gates — upstreams pass before dependents start.</span></div></li>
+          <li><div><b>Event ledger &amp; hooks</b><span class="t">Queryable SQLite history of crashes, cron runs, and recoveries, plus local scripts on system events.</span></div></li>
+          <li><div><b>Fail-safe OTA deploys</b><span class="t">Atomic updates with automatic rollback, plus <code>reload --wait</code> and <code>restart --wait-healthy</code>.</span></div></li>
+          <li><div><b>Cron &amp; concurrency</b><span class="t">Scheduled jobs with skip, queue, or kill overlap policies.</span></div></li>
+          <li><div><b>Authentication, SSO &amp; RBAC</b><span class="t">Admin secret, named API tokens, Signet OIDC SSO, and <code>viewer</code> / <code>operator</code> / <code>admin</code> roles.</span></div></li>
+          <li><div><b>Operation audit</b><span class="t">Hash-chained <code>logs/audit.jsonl</code>, with audit alerts mirrored into event history.</span></div></li>
+          <li><div><b>Embedded dashboard</b><span class="t">Overview, programs, stacks, logs, events, and security signals — served by <code>superd</code> itself.</span></div></li>
+          <li><div><b>API-first control plane</b><span class="t">REST endpoints, WebSocket log streaming, Prometheus <code>/metrics</code>, and optional Swagger UI.</span></div></li>
+        </ul>
+
+        <div class="panel-foot">
+          <span class="guarantee">No key · No seat caps · No expiry</span>
+          <a href="/docs/07-editions/feature-matrix/">Full edition matrix →</a>
+        </div>
+      </article>
+
+      <article class="panel panel--paid">
+        <div class="panel-top">
+          <span class="tag tag--paid">Paid · Optional</span>
+          <span class="side">2 plugins, nothing more</span>
+        </div>
+        <h3>Add these only if you need them</h3>
+        <p class="sub">Paid capabilities ship as signed shared libraries under <code>$SUPER_ROOT/plugins/</code> and load only when your license key authorizes them.</p>
+
+        <div class="paid-item">
+          <div class="paid-item-head">
+            <h4>Event Notifications</h4>
+            <span class="file">notify.so</span>
+          </div>
+          <ul>
+            <li>Webhook channels — Slack, DingTalk, Feishu, custom URLs</li>
+            <li>Storm suppression during incident bursts</li>
+            <li>Push on <code>process_fatal</code> and other system events</li>
+            <li>Hot-reload via <code>conf/notify.toml</code></li>
+          </ul>
+          <a href="/docs/05-advanced-management/event-notifications/">Event notifications docs →</a>
+        </div>
+
+        <div class="paid-item">
+          <div class="paid-item-head">
+            <h4>Resource Isolation</h4>
+            <span class="file">isolation.so</span>
+          </div>
+          <ul>
+            <li>cgroups v2 CPU and memory limits per program</li>
+            <li>Change limits on a running program without a restart</li>
+            <li>Live updates via <code>super update --cpu</code> / <code>--memory</code></li>
+          </ul>
+          <p class="linux-note">Linux only — not available on macOS, Windows, or FreeBSD.</p>
+          <a href="/docs/05-advanced-management/resource-isolation/">Resource isolation docs →</a>
+        </div>
+
+        <div class="paid-callout"><strong>Install neither and nothing breaks.</strong> The free core runs your stack end to end. One subscription covers both plugins, with a free 90-day trial available.</div>
+
+        <div class="paid-actions">
+          <a class="primary" href="/go/pro/" target="_blank" rel="noopener">See Super Pro →</a>
+          <a href="/docs/05-advanced-management/" target="_blank" rel="noopener">Plugin docs</a>
+        </div>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section class="flow" id="flow">
+  <div class="wrap">
+    <div class="flow-grid">
+      <div>
+        <h2 class="sec-title">From a config file to a running stack.</h2>
+        <p class="sec-lead">No license step. No activation server. Install <code>superd</code>, describe your programs, and let the core handle the rest.</p>
+
+        <div class="steps">
+          <div class="step">
+            <span class="n">01</span>
+            <div><b>Describe your stack</b><span>Programs in TOML or JSON — any binary, with commands, dependencies, and health checks.</span></div>
+          </div>
+          <div class="step">
+            <span class="n">02</span>
+            <div><b>Converge with one command</b><span><code>super apply</code> brings live state in line with the file. Safe to run from CI on every deploy.</span></div>
+          </div>
+          <div class="step">
+            <span class="n">03</span>
+            <div><b>Watch, query, automate</b><span>Dashboard, event history, WebSocket logs, and Prometheus metrics — all served by the same binary.</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="shell" aria-label="Example core commands">
+        <div class="shell-head">
+          <span class="shell-dots"><i></i><i></i><i></i></span>
+          <span>~/stack</span>
+          <span class="r">core-only · no key</span>
+        </div>
+<pre><span class="cm"># 1 · apply the stack definition</span>
+<span class="p">$</span> super apply -f stack.toml
+
+<span class="cm"># 2 · check health &amp; event ledger</span>
+<span class="p">$</span> super list
+<span class="p">$</span> super events api-server --limit 5
+
+<span class="cm"># 3 · same operations over HTTP</span>
+<span class="p">$</span> curl http://127.0.0.1:9002/api/v1/programs
+<span class="p">$</span> curl http://127.0.0.1:9002/metrics
+<span class="cm"># logs stream at ws://127.0.0.1:9002/ws?id=&lt;program_id&gt;</span>
+
+<span class="cm"># audit log is always on</span>
+<span class="p">$</span> tail -f "$SUPER_ROOT/logs/audit.jsonl"</pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="proof-grid">
+      <div>
+        <h2 class="sec-title">Built-in security &amp; visibility are not an upsell.</h2>
+        <p class="sec-lead">The controls most tools charge extra for are part of the open-source binary.</p>
+        <ul class="proof-points">
+          <li><div><b>Signet OIDC SSO &amp; named API tokens</b><span>Sign in with your identity provider or issue role-scoped tokens per automation.</span></div></li>
+          <li><div><b>Three-role RBAC</b><span><code>viewer</code>, <code>operator</code>, and <code>admin</code> enforced across the API and dashboard — viewers stay safe on Overview.</span></div></li>
+          <li><div><b>Hash-chained operation audit</b><span>Every state-changing request and sensitive read is appended to <code>logs/audit.jsonl</code>. Audit alerts surface in event history.</span></div></li>
+          <li><div><b>Security signals for every role</b><span>24-hour alert summary on Overview, with drill-down to audit for admins and to events for everyone else.</span></div></li>
+        </ul>
+      </div>
+
+      <figure class="browser" style="margin:0">
+        <div class="browser-bar">
+          <div class="browser-dots"><i></i><i></i><i></i></div>
+          <span class="browser-url">localhost:9002/settings/audit</span>
+        </div>
+        <img src="/images/super_audit.png" width="3024" height="1654" alt="Super operation audit page showing a hash-chained audit log with its chain-integrity status" loading="lazy" decoding="async">
+        <figcaption class="browser-cap">The audit view is served by <code>superd</code>. Records are hash-chained and integrity status is shown on the page.</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<section style="padding-top:0">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2 class="sec-title">Built for real operations, not demos.</h2>
+      <p class="sec-lead">The parts you depend on when things go wrong — all inside the MIT-licensed binary.</p>
+    </div>
+
+    <div class="bento">
+      <article class="b-card">
+        <h3>REST, WebSocket logs, Prometheus metrics</h3>
+        <p>The CLI is a thin client over the same public endpoints. Drive every operation from scripts and CI, stream logs live, scrape <code>/metrics</code>, and open Swagger UI when enabled.</p>
+        <div class="mini-code"><span class="d"># create &amp; start a program</span>
+curl -X POST http://127.0.0.1:9002/api/v1/programs \
+  -H <span class="o">"Content-Type: application/json"</span> \
+  -d <span class="o">'{"name":"api-server","command":"./app"}'</span>
+<span class="g">ws://127.0.0.1:9002/ws?id=&lt;program_id&gt;</span>  <span class="d"># live logs</span></div>
+      </article>
+
+      <article class="b-card">
+        <h3>Startup order, health gates, and cron concurrency</h3>
+        <p>Upstreams pass health checks before dependents boot. Bounded restarts with exponential backoff stop flapping. Cron jobs choose skip, queue, or kill when the previous run is still alive — no pile-ups under load.</p>
+        <div class="mini-code"><span class="d"># dependency + health gate, then staggered restart</span>
+depends_on = [<span class="o">"postgres"</span>, <span class="o">"redis"</span>]
+health_check = { type = <span class="o">"http"</span>, url = <span class="o">"http://127.0.0.1:8080/health"</span> }
+retry_limit = <span class="g">5</span>  <span class="d"># stop endless flapping</span>
+on_overlap = <span class="o">"skip"</span>  <span class="d"># cron: skip, queue, kill</span></div>
+      </article>
+
+      <article class="b-card">
+        <h3>Atomic OTA with automatic rollback</h3>
+        <p>Ship config and binaries without roulette. <code>reload --wait</code> and <code>restart --wait-healthy</code> return only when services are actually ready.</p>
+      </article>
+
+      <article class="b-card">
+        <h3>Query history instead of grepping logs</h3>
+        <p>Crashes, cron runs, restarts, and recoveries are stored in SQLite and queryable over CLI and API. Local hooks react to <code>process_fatal</code> and other events.</p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<div class="cta-wrap">
+<section class="cta-band">
+    <div class="wrap">
+    <div class="cta-grid">
+      <div class="inner">
+        <h2>Free to run.<br><span class="hl">Paid only if you want more.</span></h2>
+        <p>Start with the complete open-source core. Add Event Notifications or Resource Isolation only when your stack actually needs them.</p>
+        <div class="cta-actions">
+          <a class="btn btn--brand" href="/docs/01-getting-started/quick-start/">Start free</a>
+          <a class="btn btn--quiet" href="/docs/07-editions/feature-matrix/">Compare editions</a>
+          <a class="btn btn--quiet" href="https://github.com/schiplat/super" target="_blank" rel="noopener">GitHub</a>
+        </div>
+        <div class="cta-fine">
+          <span>MIT core</span>
+          <span>No license key</span>
+          <span>Optional add-ons: <code>notify</code> &amp; <code>isolation</code></span>
+        </div>
+      </div>
+      <aside class="cta-aside" aria-label="License summary">
+        <div class="h">Free core</div>
+        <div class="row"><span>superd, auth, RBAC</span><span class="v free">included</span></div>
+        <div class="row"><span>audit, dashboard, API</span><span class="v free">included</span></div>
+        <div class="h">Paid plugins</div>
+        <div class="row"><span>notify.so</span><span class="v paid">optional</span></div>
+        <div class="row"><span>isolation.so</span><span class="v paid">optional</span></div>
+        <div class="h">License key for the core</div>
+        <div class="row"><span>none required</span><span class="v">free</span></div>
+      </aside>
+      </div>
+    </div>
+  </section>
+</div>
+</div>
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "Super",
+  "url": "https://super.docs.sconts.com/",
+  "description": "Open-source, API-first process manager with a free MIT core: process supervision, health checks, dependency orchestration, auth, SSO, RBAC, audit log, dashboard, and OTA deploys. Only two optional plugins are paid.",
+  "applicationCategory": "DeveloperApplication",
+  "applicationSubCategory": "Process Manager",
+  "operatingSystem": "Linux, macOS, FreeBSD",
+  "inLanguage": "en",
+  "softwareHelp": "https://super.docs.sconts.com/docs/01-getting-started/quick-start/",
+  "license": "https://opensource.org/license/mit",
+  "isAccessibleForFree": true,
+  "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "USD",
+    "description": "MIT-licensed core with no license key, seat limits, or expiry."
+  },
+  "sameAs": [
+    "https://github.com/schiplat/super"
+  ],
+  "publisher": {
+    "@type": "Organization",
+    "name": "Project Super Team",
+    "url": "https://super.docs.sconts.com/"
+  }
+}
+</script>
+
+<script>
+(() => {
+  const term = document.querySelector('.terminal');
+  if (!term) return;
+  const pre = term.querySelector('pre');
+  const replay = term.querySelector('.term-replay');
+  if (!pre || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+  const script = Array.from(pre.children).map(row => ({
+    kind: row.querySelector('.cmd') ? 'cmd' : 'out',
+    cls: row.className,
+    html: row.innerHTML
+  }));
+  replay.hidden = false;
+
+  const LOOP_DELAY = 10000;
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const cursor = document.createElement('span');
+  cursor.className = 'cursor';
+  cursor.setAttribute('aria-hidden', 'true');
+  let running = false, started = false, loopTimer = 0;
+
+  async function run() {
+    if (running) return;
+    running = true;
+    clearTimeout(loopTimer);
+    pre.textContent = '';
+    pre.scrollTop = 0;
+
+    for (const item of script) {
+      const row = document.createElement('span');
+      row.className = item.cls;
+
+      if (item.kind === 'cmd') {
+        const tmp = document.createElement('div');
+        tmp.innerHTML = item.html;
+        const prompt = (tmp.querySelector('.p') || {}).textContent || '$';
+        const command = (tmp.querySelector('.cmd') || {}).textContent || '';
+
+        const p = document.createElement('span');
+        p.className = 'p';
+        p.textContent = prompt;
+        const c = document.createElement('span');
+        c.className = 'cmd';
+        row.append(p, document.createTextNode(' '), c, cursor);
+        pre.appendChild(row);
+        pre.scrollTop = pre.scrollHeight;
+
+        for (const ch of command) {
+          c.textContent += ch;
+          pre.scrollTop = pre.scrollHeight;
+          await wait(16 + Math.random() * 22);
+        }
+        await wait(300);
+        cursor.remove();
+      } else {
+        row.innerHTML = item.html;
+        row.className = item.cls + ' reveal';
+        pre.appendChild(row);
+        pre.scrollTop = pre.scrollHeight;
+        await wait(90);
+      }
+    }
+
+    pre.scrollTop = pre.scrollHeight;
+    running = false;
+    scheduleNext();
+  }
+
+  function scheduleNext() {
+    clearTimeout(loopTimer);
+    loopTimer = setTimeout(() => {
+      if (document.hidden) { scheduleNext(); return; }
+      run();
+    }, LOOP_DELAY);
+  }
+
+  function start() {
+    if (started) return;
+    started = true;
+    setTimeout(run, 260);
+  }
+
+  if ('IntersectionObserver' in window) {
+    const io = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) {
+        io.disconnect();
+        start();
+      }
+    }, { threshold: .35 });
+    io.observe(term);
+  } else {
+    start();
+  }
+
+  replay.addEventListener('click', () => {
+    if (running) return;
+    started = true;
+    clearTimeout(loopTimer);
+    run();
+  });
+})();
+</script>
