@@ -83,7 +83,7 @@ params:
   banner:
     key: "super-release-banner-v1-10-1"
     message: |
-      **Super 1.10.1 is here** — dashboard fixes for webhook creation, nested dialogs, and form validation, plus refreshed docs, the new English homepage, and a pinned Rust 1.100.1 toolchain… [See what's changed →](/docs/08-changelog/)
+      **Super 1.10.1 is here** — dashboard fixes for webhook creation, nested dialogs, and form validation, plus refreshed docs, the redesigned homepage, and a pinned Rust 1.100.1 toolchain… [See what's changed →](/docs/08-changelog/)
   contact:
     api_url: "https://open.schiplat.com/api/v1/demands"
   externalLinkDecoration: true

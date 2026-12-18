@@ -27,7 +27,7 @@ description: "OSS core vs optional licensed plugins."
 | **Alerting**<br>`notify` plugin: IM templates, multi-channel routing, [storm suppression](/docs/05-advanced-management/event-notifications#storm-suppression) | ❌ | ✅ |
 | **License** | MIT | Commercial |
 
-Same **`superd`** and **`super`** binaries for both columns — **Licensed** is OSS plus commercial plugins: drop `plugins/*.so` + `[license].key` in `conf/super.toml` to enable the right-hand column (see [Editions](/docs/07-editions/)). Authentication, RBAC, SSO, and the operation audit log are built into the core in **both** editions — a license never changes the auth gate.
+Same **`superd`** and **`super`** binaries for both columns — **Licensed** is OSS plus commercial plugins: drop the plugin libraries (`plugins/*.so` on Linux, `*.dylib` on macOS) + `[license].key` in `conf/super.toml` to enable the right-hand column (see [Editions](/docs/07-editions/)). Authentication, RBAC, SSO, and the operation audit log are built into the core in **both** editions — a license never changes the auth gate.
 
 To try, renew, or learn about the commercial plugin set, see **[Get Super Pro](/go/pro/)** (free 90-day trial, optional ¥10/mo OSS sponsorship, license version coverage). Existing subscribers can also sign in to the **[Super Pro Portal](https://platform.ddl.sconts.com/portal/login)**.
 

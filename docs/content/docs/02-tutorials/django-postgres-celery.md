@@ -418,7 +418,7 @@ Or bounce the whole group: `super restart @djangoapp -y`. The restart runs as a 
 
 ### Scale Celery workers
 
-**A — higher concurrency** (single process): edit `args` in the stack (e.g. `--concurrency=4`), then `super apply` / reload. Imperative alternative: [`super update … --args`](/docs/06-internals/cli-reference/#update).
+**A — higher concurrency** (single process): edit `args` in the stack (e.g. `--concurrency=4`), then `super apply -f <stack>` / reload. Imperative alternative: [`super update … --args`](/docs/06-internals/cli-reference/#update).
 
 **B — multiple worker processes** via `numprocs`:
 
@@ -431,7 +431,7 @@ process_name = "worker-{num}"
 # … same command / env_file / …
 ```
 
-Then `super apply "$SUPER_ROOT/conf/conf.d/djangoapp.toml"`.
+Then `super apply -f "$SUPER_ROOT/conf/conf.d/djangoapp.toml"`.
 
 ### Group actions
 
@@ -449,7 +449,7 @@ Stopping `@djangoapp` does **not** touch Postgres or Redis — they are owned by
 ```bash
 # edit conf/conf.d/djangoapp.toml  — leave prune = false
 super check
-super apply "$SUPER_ROOT/conf/conf.d/djangoapp.toml"
+super apply -f "$SUPER_ROOT/conf/conf.d/djangoapp.toml"
 # or: super reload
 ```
 

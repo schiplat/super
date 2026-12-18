@@ -153,7 +153,7 @@ super import supervisor /etc/supervisor/conf.d/app.conf --dry-run
 
 # Review first, apply later: write a stack TOML draft instead of applying
 super import supervisor /etc/supervisor/conf.d/app.conf --emit-toml app-stack.toml
-super apply app-stack.toml
+super apply -f app-stack.toml
 
 # Import directly (connects to the daemon, asks for confirmation)
 super import supervisor /etc/supervisor/conf.d/app.conf

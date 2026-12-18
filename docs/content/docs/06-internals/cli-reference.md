@@ -80,7 +80,7 @@ CLI overrides: `--daemon` / `--foreground` / `--pidfile <PATH>`. See [Config ref
 | Command | Alias | Description |
 | :--- | :--- | :--- |
 | [`super reload [--wait]`](#reload) | — | Reload `super.toml`, or SIGHUP a program |
-| [`super apply <file>`](#apply) | — | Apply a declarative stack (TOML default, JSON compatible) |
+| [`super apply -f <file>`](#apply) | — | Apply a declarative stack (TOML default, JSON compatible) |
 | [`super import <format> <file>`](#import) | — | Import a foreign process-manager config as a stack (`supervisor`) |
 | [`super export`](#export) | — | Export current state as a stack (TOML default, `--format json` available) |
 | [`super check`](#check) | — | Validate `super.toml` without a running daemon |
@@ -188,7 +188,7 @@ super <start|stop|restart|remove> <name|@group|id|all>
 *   `<id>` — program UUID; unambiguous prefixes are accepted.
 *   `all` — every managed program (PM2's `'all'`).
 
-Super has no `json_conf` target — declarative batches go through a stack file instead (`super apply <file>`, TOML default / JSON compatible). A target that matches several programs is rejected as ambiguous, with the candidates listed.
+Super has no `json_conf` target — declarative batches go through a stack file instead (`super apply -f <file>`, TOML default / JSON compatible). A target that matches several programs is rejected as ambiguous, with the candidates listed.
 
 Batch targets are protected by three safety knobs (global flags, accepted on any control command):
 
@@ -374,11 +374,12 @@ super reload <name|@group|id|all>         # SIGHUP to program(s) — e.g. nginx 
 Apply a declarative stack configuration. Stack files are **TOML by default** (`.toml` or no extension); legacy JSON (`.json`) stacks keep working.
 
 ```bash
-super apply <FILE> [--dry-run] [--force-prune]
+super apply -f <FILE> [--dry-run] [--force-prune]
 ```
 
 | Flag | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
+| `-f`, `--file <FILE>` | path | — | Stack file to apply (`.toml` default, legacy `.json` supported) |
 | `--dry-run` | bool | `false` | Print the apply diff (keep/update · create · remove) and exit without calling the apply API |
 | `--force-prune` | bool | `false` | Skip the interactive prune gate when the file sets `prune = true` **and** programs would be removed. Use only in automation after reviewing `--dry-run` |
 
@@ -401,7 +402,7 @@ super import supervisor /etc/supervisor/conf.d/app.conf [--yes] [--no-start] [--
 | Flag | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `--dry-run` | bool | `false` | Print the import plan (warnings + what would be created/renamed/skipped) and exit. Works without a running daemon (skips the name-collision check) |
-| `--emit-toml <path>` | path | — | Write the converted stack as TOML instead of applying (`-` = stdout). Review it, then `super apply` |
+| `--emit-toml <path>` | path | — | Write the converted stack as TOML instead of applying (`-` = stdout). Review it, then `super apply -f <path>` |
 | `--no-start` | bool | `false` | Force `autostart = false` on everything imported so a daemon restart does not launch them; start deliberately with `super start` |
 | `--on-collision <MODE>` | `skip` \| `rename` \| `override` | `skip` | What to do when a program name already exists: **skip** keeps the existing program untouched; **rename** imports under a fresh name (`{name}-{suffix}`) so old and new run side by side (gray-release migration); **override** updates the existing program in place |
 | `--collision-suffix <TEXT>` | string | random 6-char hex | With `--on-collision rename`: fixed suffix instead of a random one (e.g. `--collision-suffix staging` → `web-staging`). Reproducible for scripts, but a fixed suffix collides with itself if the same import runs twice (random suffixes never do) |
@@ -421,7 +422,7 @@ Import plan:
 
 **Safety:** imports are always `prune = false`. Anything the converter could not map faithfully — `stopsignal=QUIT`, per-program log-rotation keys, `[eventlistener:*]`, `[fcgi-program:*]` — is reported as a warning, never silently dropped. Full field mapping: [Import tool](/docs/04-production-scenarios/migrations/vs-supervisor/#import-tool-super-import-supervisor).
 
-**Provenance:** every program created or overridden by an import is stamped `source = import:<format>` (e.g. `import:supervisor`), visible via `super info` (line `Source:`) and the program detail API. Other write paths stamp similarly: `super add` → `cli:add`, `super update` → `cli:update`, `super apply <file>` → `stack:<file>`, and `[include]` stacks → `include:<file>`. This makes "where did this program come from?" answerable months later — for example when auditing what an import touched before retiring the old setup.
+**Provenance:** every program created or overridden by an import is stamped `source = import:<format>` (e.g. `import:supervisor`), visible via `super info` (line `Source:`) and the program detail API. Other write paths stamp similarly: `super add` → `cli:add`, `super update` → `cli:update`, `super apply -f <file>` → `stack:<file>`, and `[include]` stacks → `include:<file>`. This makes "where did this program come from?" answerable months later — for example when auditing what an import touched before retiring the old setup.
 
 ### `export`
 Export current state as a stack file. **Defaults to TOML** (the default stack format, round-trips cleanly with `super apply` / `[include]`); `--format json` keeps the legacy JSON shape for tooling that expects it.

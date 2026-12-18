@@ -62,7 +62,7 @@ Once `postgres-db` turns `Healthy`, `backend-api` automatically transitions to `
 `depends_on` names are validated when the configuration is submitted — via `super apply`, `super add`, or the create/update API. A name that matches no program (typo, or a service removed from the stack) is rejected up front:
 
 ```text
-$ super apply deps.toml
+$ super apply -f deps.toml
 Error: services[1] (name=backend-api): depends_on: unknown service(s): postgres-db
 ```
 

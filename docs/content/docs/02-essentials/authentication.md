@@ -4,7 +4,6 @@ weight: 3
 description: "Built-in authentication for every superd: admin secret, named API tokens (su_…), Signet OIDC SSO, and the operation audit log."
 aliases:
   - /docs/05-advanced-management/authentication/
-  - /docs/05-advanced-management/authentication
 ---
 
 **On this page:** [Can OSS use `--token`?](#can-oss-use---token) → [Credentials](#credentials) → [Admin secret](#admin-secret) → [API tokens](#api-tokens) → [Transport security (TLS)](#transport-security-tls) → [Licensed deployments](#licensed-deployments) → [Managing tokens (HTTP API)](#managing-tokens-http-api) → [Roles](#roles). For signing in with Signet (the officially supported OIDC provider), see [SSO (OIDC)](/docs/02-essentials/sso/). Role details and the operation audit log live under [Advanced Management](/docs/05-advanced-management/).

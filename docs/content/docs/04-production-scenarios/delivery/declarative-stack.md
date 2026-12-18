@@ -12,7 +12,7 @@ Super supports a **Declarative** approach, similar to `kubectl apply` or `docker
 
 Instead of managing individual processes, you define a **Stack** (a list of all services) in a file. Stack files are **TOML by default** (`.toml` or no extension); legacy **JSON** stacks (`.json`) keep working and can be mixed in the same `[include]` glob.
 
-When you run `super apply stack.toml`, Super will:
+When you run `super apply -f stack.toml`, Super will:
 1.  **Create** new services that are in the file but not in the system.
 2.  **Update** existing services if their configuration (args, env, etc.) has changed.
 3.  **Prune (Remove)** services that are running in the system but missing from the file — **only if `prune = true`**.
@@ -50,7 +50,7 @@ health_check = { type = "tcp", port = 8080 }
 Run the apply command via the CLI.
 
 ```bash
-$ super apply prod-stack.toml
+$ super apply -f prod-stack.toml
 
 Applying stack from "prod-stack.toml"...
 - Creating service: redis-cache
@@ -103,9 +103,9 @@ This feature makes Super ideal for **GitOps**.
 
     Or use the CLI against the daemon (same files, no curl headers):
     ```bash
-    super apply stack.toml
+    super apply -f stack.toml
     # or
-    super apply stack.json
+    super apply -f stack.json
     ```
 
 
@@ -125,7 +125,7 @@ To emit the **legacy JSON** shape instead (for tooling that expects it), pass `-
 $ super export --format json > current-stack.json
 ```
 
-Either output round-trips: `super apply current-stack.toml` (or dropping it into `conf/conf.d/`) re-creates the same programs.
+Either output round-trips: `super apply -f current-stack.toml` (or dropping it into `conf/conf.d/`) re-creates the same programs.
 
 ## Snapshot vs. Stack
 

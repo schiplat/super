@@ -18,9 +18,9 @@ Event hooks let you react to [events](/docs/03-orchestration/events/types) by ru
 
 Define global hooks in `super.toml`. Each hook is either a **local command** (`command`) or a **webhook** (`url`) — if `url` is set, `command` is ignored.
 
-{{< tabs items="Local command,Webhook" >}}
+{{< tabs >}}
 
-{{< tab >}}
+{{< tab name="Local command" >}}
 ```toml
 # super.toml — [event_hooks]
 [[event_hooks]]
@@ -39,7 +39,7 @@ async = false             # run sequentially (still non-blocking for the manager
 ```
 {{< /tab >}}
 
-{{< tab >}}
+{{< tab name="Webhook" >}}
 ```toml
 # super.toml — [event_hooks]
 [[event_hooks]]

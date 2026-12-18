@@ -5,7 +5,6 @@ description: "Browser Dashboard embedded in superd — the same shell for every 
 imageZoom: true
 aliases:
   - /docs/05-advanced-management/web-ui/
-  - /docs/05-advanced-management/web-ui
 ---
 
 The Dashboard is the browser UI for `superd`. **It is embedded in the `superd` binary** (one shell for OSS and licensed installs) — overview, programs, stack editor, events, settings, license, login, and the program **Hot Reload** action. Plugin-specific surfaces such as the **Notifications** page appear in the same shell only when the matching plugin is loaded.

@@ -57,7 +57,7 @@ The snapshot is the **runtime truth**; stack files are the **desired state**. Bo
 | Scenario | Recommended approach | Notes |
 | :--- | :--- | :--- |
 | Same-host backup / restore, disaster rollback | Back up / restore `data/snapshot.json` directly (while `superd` is stopped) | Program UUIDs are **preserved** — a byte-exact restore. Anything that references a UUID (API calls, dashboard links, CI scripts) keeps working. |
-| Cross-instance migration, declarative versioning, human-readable editing | `super export` → `super apply` | Output is human-readable and Git-friendly, but UUIDs are **reassigned** (apply matches services by name), and a non-Admin export has `env` values **masked**. |
+| Cross-instance migration, declarative versioning, human-readable editing | `super export` → `super apply -f <file>` | Output is human-readable and Git-friendly, but UUIDs are **reassigned** (apply matches services by name), and a non-Admin export has `env` values **masked**. |
 
 Whichever approach you use, `[include]` stacks are re-applied at startup and on `super reload` — **after** the snapshot is loaded. If an included stack defines a program with the same name as one you just restored, the included definition **overrides** it, so confirm your `[include]` files won't clobber the state you are restoring.
 

@@ -2,8 +2,6 @@
 title: "SSO (OIDC)"
 weight: 4
 description: "Sign in to the dashboard and CLI with Signet (OIDC) — Authorization Code + PKCE, local sessions, role mapping. Signet is the only officially supported provider."
-aliases:
-  - /docs/02-essentials/sso/
 ---
 
 **On this page:** [How it works](#how-it-works) → [Setup](#setup) → [Role mapping](#role-mapping) → [CLI sign-in](#cli-sign-in) → [Sign-out](#sign-out) → [Break-glass](#break-glass) → [FAQ](#faq).

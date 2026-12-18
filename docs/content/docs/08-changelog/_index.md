@@ -15,6 +15,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased]
+
+### Changed
+
+- **Multilingual C2 homepages.** `zh-cn`, `ja`, `es`, and `ru` now use the same C2 landing layout as English, with localized contact forms, navbar alignment, and CTA footer links.
+- **Security contact** unified to `info@open.schiplat.com` across the site contact forms and repository security docs.
+
+### Documentation
+
+- **Release gate.** `super`, `super-pro`, and `super-manager` release workflows now call CI via `workflow_call` before creating a release or uploading assets; `rust-toolchain.toml` pins Rust 1.100.1 with `clippy` and `rustfmt`. The `super apply` examples in the docs now show the required `-f` flag.
+
 ## [1.10.1] - 2026-12-18
 
 ### Fixed
