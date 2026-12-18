@@ -15,6 +15,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.10.1] - 2026-12-18
+
+### Fixed
+
+- **Dashboard: creating webhooks.** The **New Webhook** dialog now saves through the full-config `PUT /api/v1/notify` endpoint instead of the update-only `/notify/channel` route, so a new webhook is created rather than failing with `400 channel not found`; inhibition rules and delivery settings are preserved.
+- **Dashboard: nested dialogs.** A dialog opened while another modal is up (for example validation or save errors inside **New Webhook**) now stacks above the parent dialog and receives clicks instead of rendering behind its backdrop.
+- **Dashboard: dialog-scoped errors and form fields.** Token renew / role-change failures on **API Tokens** and **Disable SSO** failures now appear inside their dialogs rather than behind the modal backdrop; **Hot Reload** errors are surfaced instead of swallowed; the duplicate **Run As Group** input on program create/edit (which overwrote the logical **Group** field) is removed; the token **Name** field is marked required.
+- **SSO flow test:** avoid a second-boundary race in the token-expiry assertion.
+
+### Changed
+
+- **Build:** pin the Rust toolchain to **1.100.1** and drop the temporary vendored `sqlx-sqlite` patch (upstream sqlx 0.9.1 supports the required `libsqlite3-sys` range natively); the Docker build no longer copies `vendor/`.
+- **Dependencies:** `nix` 0.32 and minor/patch updates for the Rust and dashboard npm dependency groups.
+
+### Docs
+
+- English homepage switched to the new C2 layout; refreshed documentation screenshots; paid-plugin labels limited to `notify` and `isolation`; README license notice moved to the bottom.
+
 ## [1.10.0] - 2026-12-17
 
 ### Added
