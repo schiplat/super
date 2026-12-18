@@ -3,9 +3,6 @@ name: CI
 on:
   push:
     branches: [master, main]
-    # Tag pushes (v*) also run CI as a pre-release gate. Path filters are not
-    # evaluated for tag pushes, so tags trigger regardless of paths-ignore.
-    tags: ['v*']
     # Docs-only pushes: Deploy Documentation only (deploy-docs.yml).
     paths-ignore:
       - 'docs/**'
@@ -17,6 +14,10 @@ on:
   schedule:
     - cron: '30 2 * * *'
   workflow_dispatch:
+  # Called by release.yml on tag pushes as the hard release gate. Tags are
+  # deliberately not a push trigger here: CI must finish green *inside* the
+  # Release run before any GitHub Release asset is created, never in parallel.
+  workflow_call:
 
 env:
   HUGO_VERSION: '0.163.3'
