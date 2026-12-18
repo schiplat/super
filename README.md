@@ -30,8 +30,6 @@ The binary ships with an embedded web Dashboard — no separate install:
 </p>
 <p align="center"><sub>Per-program live log tail and history from the same screen.</sub></p>
 
-Licensed under the **[MIT License](LICENSE)**.
-
 ## Quick Start
 
 <p align="center">
@@ -141,3 +139,5 @@ Want your AI assistant (Cursor, Claude, Copilot, …) to configure and troublesh
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Security issues: [SECURITY.md](SECURITY.md). Community standards: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+
+Licensed under the **[MIT License](LICENSE)**.
