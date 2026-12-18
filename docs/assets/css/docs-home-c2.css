@@ -339,3 +339,19 @@ html.dark:has(.home-c2) body{background:#faf6ef !important}
 .home-c2 .contact-status{min-height:1.25rem;margin:10px 0 0;font-size:.84rem;color:var(--muted)}
 .home-c2 .contact-status.ok{color:var(--brand-dark)}
 .home-c2 .contact-status.err{color:#dc2626}
+
+/* CJK typography: loosen tracking/leading for Han & Kana headings */
+:lang(zh) .home-c2 .hero h1,
+:lang(ja) .home-c2 .hero h1{line-height:1.22;letter-spacing:-.01em}
+:lang(zh) .home-c2 .hero-kicker,
+:lang(ja) .home-c2 .hero-kicker{letter-spacing:.04em}
+:lang(zh) .home-c2 .sec-title,
+:lang(ja) .home-c2 .sec-title{line-height:1.3;letter-spacing:0}
+:lang(zh) .home-c2 .panel h3,
+:lang(ja) .home-c2 .panel h3,
+:lang(zh) .home-c2 .b-card h3,
+:lang(ja) .home-c2 .b-card h3,
+:lang(zh) .home-c2 .cta-band h2,
+:lang(ja) .home-c2 .cta-band h2{letter-spacing:0}
+:lang(zh) .home-c2 .cta-band h2,
+:lang(ja) .home-c2 .cta-band h2{line-height:1.28}

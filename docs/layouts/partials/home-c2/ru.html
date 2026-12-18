@@ -1,0 +1,294 @@
+{{- /* Русская главная страница (layout: c2) — включается через `homeLayout: c2` в content/_index.ru.md. */ -}}
+<div class="home-c2">
+<section class="hero">
+  <div class="wrap">
+    <div class="hero-grid">
+      <div>
+        <div class="hero-kicker">Менеджер процессов с открытым кодом</div>
+        <h1>Ядро бесплатно.<br><span class="hl">Платные — только два плагина.</span></h1>
+        <p class="hero-lead">Super — API-first менеджер процессов для любого исполняемого файла. <strong>Аутентификация, SSO, RBAC, журнал аудита, панель управления и весь движок оркестрации встроены в открытый бинарник <code>superd</code>.</strong> Лицензия требуется только для двух опциональных дополнений — и всё работает без них.</p>
+        <div class="hero-actions">
+          <a class="btn btn--brand" href="/docs/01-getting-started/quick-start/">Начать бесплатно</a>
+          <a class="btn btn--ghost-dark" href="https://github.com/schiplat/super" target="_blank" rel="noopener">Смотреть на GitHub</a>
+        </div>
+        <p class="hero-meta">Лицензия MIT · Ядро бесплатно навсегда · Без лицензионного ключа · 2 опциональных платных плагина</p>
+      </div>
+
+      <div class="terminal" aria-label="Пример установки только с ядром">
+        <div class="term-head">
+          <span class="term-dots"><i></i><i></i><i></i></span>
+          <span class="path">только ядро</span>
+          <span class="badge">пример сессии</span>
+          <button class="term-replay" type="button" hidden>повторить</button>
+        </div>
+<pre><span class="row"><span class="p">$</span> <span class="cmd">superd --version</span></span><span class="row dim">superd 1.10.1</span><span class="row"><span class="p">$</span> <span class="cmd">super apply -f stack.toml</span></span><span class="row cm"># "Stack applied successfully."</span><span class="row"><span class="p">$</span> <span class="cmd">super list</span></span><span class="row"><span class="name">api-server</span>  <span class="ok">healthy</span>  4821  up 3h12m</span><span class="row"><span class="name">worker</span>      <span class="ok">healthy</span>  4890  up 2h48m</span><span class="row"><span class="p">$</span> <span class="cmd">super info api-server</span></span><span class="row dim">pid 4821 · restarts 0 · health http 200</span><span class="row"><span class="p">$</span> <span class="cmd">super logs api-server --tail 1</span></span><span class="row dim">INFO  listening on 0.0.0.0:8080</span><span class="row"><span class="p">$</span> <span class="cmd">super restart api-server --wait-healthy</span></span><span class="row cm">Success: 1, Failed: 0</span><span class="row"><span class="k">plugins</span> <span class="accent">0 of 2 paid plugins loaded</span></span><span class="row"><span class="k">license</span> none required</span></pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="boundary" id="boundary">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2 class="sec-title">Одна черта. Всё выше неё — бесплатно.</h2>
+      <p class="sec-lead">Никаких запутанных тарифов и заблокированных базовых функций. MIT-ядро — это полноценный менеджер процессов. Лицензия распространяется <strong>ровно на два дополнения</strong> — уведомления о событиях и изоляцию ресурсов.</p>
+    </div>
+
+    <div class="boundary-grid">
+      <article class="panel panel--core">
+        <div class="panel-top">
+          <span class="tag tag--core">Бесплатно и открыто</span>
+          <span class="side">MIT · внутри бинарника superd</span>
+        </div>
+        <h3>Всё в ядре</h3>
+        <p class="sub">Установите бинарник — и все возможности ниже доступны. Без лицензионного ключа, ограничений по местам и срока действия.</p>
+
+        <ul class="core-list">
+          <li><div><b>Управление процессами</b><span class="t">Любой исполняемый файл — Node.js, Python, Go, Rust, shell. Декларативный TOML или JSON, применяемый через <code>super apply</code>.</span></div></li>
+          <li><div><b>Health-пробы и восстановление</b><span class="t">TCP, HTTP и exec-пробы; <code>autorestart</code>, коды выхода, backoff и ограниченное число перезапусков.</span></div></li>
+          <li><div><b>Оркестрация зависимостей</b><span class="t">Порядок запуска и health-гейты — зависимые стартуют только после прохождения проверки у upstream.</span></div></li>
+          <li><div><b>Журнал событий и хуки</b><span class="t">SQLite-история крашей, cron-запусков и восстановлений с возможностью запросов, плюс локальные скрипты на системные события.</span></div></li>
+          <li><div><b>Fail-safe OTA-деплой</b><span class="t">Атомарные обновления с автоматическим откатом, а также <code>reload --wait</code> и <code>restart --wait-healthy</code>.</span></div></li>
+          <li><div><b>Cron и конкурентность</b><span class="t">Планировщик с политиками при перекрытии: skip, queue или kill.</span></div></li>
+          <li><div><b>Аутентификация, SSO и RBAC</b><span class="t">Admin secret, именованные API-токены, Signet OIDC SSO и роли <code>viewer</code> / <code>operator</code> / <code>admin</code>.</span></div></li>
+          <li><div><b>Аудит операций</b><span class="t"><code>logs/audit.jsonl</code> с хеш-цепочкой; оповещения аудита дублируются в историю событий.</span></div></li>
+          <li><div><b>Встроенная панель управления</b><span class="t">Обзор, программы, стеки, логи, события и сигналы безопасности — всё отдаёт сам <code>superd</code>.</span></div></li>
+          <li><div><b>API-first control plane</b><span class="t">REST-эндпоинты, WebSocket-поток логов, Prometheus <code>/metrics</code> и опциональный Swagger UI.</span></div></li>
+        </ul>
+
+        <div class="panel-foot">
+          <span class="guarantee">Без ключа · Без лимита мест · Без срока</span>
+          <a href="/docs/07-editions/feature-matrix/">Полная матрица редакций →</a>
+        </div>
+      </article>
+
+      <article class="panel panel--paid">
+        <div class="panel-top">
+          <span class="tag tag--paid">Платно · Опционально</span>
+          <span class="side">2 плагина, и только</span>
+        </div>
+        <h3>Добавляйте только при необходимости</h3>
+        <p class="sub">Платные возможности поставляются как подписанные разделяемые библиотеки в <code>$SUPER_ROOT/plugins/</code> и загружаются только при авторизации лицензионным ключом.</p>
+
+        <div class="paid-item">
+          <div class="paid-item-head">
+            <h4>Уведомления о событиях</h4>
+            <span class="file">notify.so</span>
+          </div>
+          <ul>
+            <li>Каналы webhook — Slack, DingTalk, Feishu, произвольные URL</li>
+            <li>Подавление шторма при инцидентах</li>
+            <li>Push при <code>process_fatal</code> и других системных событиях</li>
+            <li>Горячая перезагрузка через <code>conf/notify.toml</code></li>
+          </ul>
+          <a href="/docs/05-advanced-management/event-notifications/">Документация по уведомлениям →</a>
+        </div>
+
+        <div class="paid-item">
+          <div class="paid-item-head">
+            <h4>Изоляция ресурсов</h4>
+            <span class="file">isolation.so</span>
+          </div>
+          <ul>
+            <li>Лимиты CPU и памяти cgroups v2 для каждой программы</li>
+            <li>Изменение лимитов работающей программы без перезапуска</li>
+            <li>Живое обновление через <code>super update --cpu</code> / <code>--memory</code></li>
+          </ul>
+          <p class="linux-note">Только Linux — не поддерживается на macOS, Windows и FreeBSD.</p>
+          <a href="/docs/05-advanced-management/resource-isolation/">Документация по изоляции ресурсов →</a>
+        </div>
+
+        <div class="paid-callout"><strong>Не ставьте ни один — ничего не сломается.</strong> Бесплатное ядро запускает ваш стек от начала до конца. Одна подписка покрывает оба плагина; доступен бесплатный 90-дневный trial.</div>
+
+        <div class="paid-actions">
+          <a class="primary" href="/go/pro/" target="_blank" rel="noopener">Узнать о Super Pro →</a>
+          <a href="/docs/05-advanced-management/" target="_blank" rel="noopener">Документация по плагинам</a>
+        </div>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section class="flow" id="flow">
+  <div class="wrap">
+    <div class="flow-grid">
+      <div>
+        <h2 class="sec-title">Из файла конфигурации — в работающий стек.</h2>
+        <p class="sec-lead">Без шагов лицензирования. Без сервера активации. Установите <code>superd</code>, опишите программы — остальное сделает ядро.</p>
+
+        <div class="steps">
+          <div class="step">
+            <span class="n">01</span>
+            <div><b>Опишите стек</b><span>Программы в TOML или JSON — любой бинарник, с командами, зависимостями и health-пробами.</span></div>
+          </div>
+          <div class="step">
+            <span class="n">02</span>
+            <div><b>Примените одной командой</b><span><code>super apply</code> приводит рабочее состояние в соответствие с файлом. Безопасно запускать из CI при каждом деплое.</span></div>
+          </div>
+          <div class="step">
+            <span class="n">03</span>
+            <div><b>Наблюдайте, запрашивайте, автоматизируйте</b><span>Панель, история событий, WebSocket-логи и метрики Prometheus — всё от одного бинарника.</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="shell" aria-label="Пример команд ядра">
+        <div class="shell-head">
+          <span class="shell-dots"><i></i><i></i><i></i></span>
+          <span>~/stack</span>
+          <span class="r">только ядро · без ключа</span>
+        </div>
+<pre><span class="cm"># 1 · применить описание стека</span>
+<span class="p">$</span> super apply -f stack.toml
+
+<span class="cm"># 2 · проверить здоровье и журнал событий</span>
+<span class="p">$</span> super list
+<span class="p">$</span> super events api-server --limit 5
+
+<span class="cm"># 3 · те же операции по HTTP</span>
+<span class="p">$</span> curl http://127.0.0.1:9002/api/v1/programs
+<span class="p">$</span> curl http://127.0.0.1:9002/metrics
+<span class="cm"># логи стримятся на ws://127.0.0.1:9002/ws?id=&lt;program_id&gt;</span>
+
+<span class="cm"># журнал аудита всегда включён</span>
+<span class="p">$</span> tail -f "$SUPER_ROOT/logs/audit.jsonl"</pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="proof-grid">
+      <div>
+        <h2 class="sec-title">Встроенная безопасность и наблюдаемость — не допродажа.</h2>
+        <p class="sec-lead">Контроль, за который большинство инструментов берёт доплату, здесь входит в открытый бинарник.</p>
+        <ul class="proof-points">
+          <li><div><b>Signet OIDC SSO и именованные API-токены</b><span>Вход через вашего провайдера идентификации или выпуск токенов с ограничением ролей для каждой автоматизации.</span></div></li>
+          <li><div><b>RBAC с тремя ролями</b><span><code>viewer</code>, <code>operator</code> и <code>admin</code> действуют по всему API и в панели — viewer остаётся в безопасности на обзоре.</span></div></li>
+          <li><div><b>Аудит операций с хеш-цепочкой</b><span>Каждый изменяющий запрос и чувствительное чтение добавляются в <code>logs/audit.jsonl</code>. Оповещения аудита видны в истории событий.</span></div></li>
+          <li><div><b>Сигналы безопасности для всех ролей</b><span>24-часовая сводка оповещений на обзоре, с переходом в аудит для администраторов и в события для остальных.</span></div></li>
+        </ul>
+      </div>
+
+      <figure class="browser" style="margin:0">
+        <div class="browser-bar">
+          <div class="browser-dots"><i></i><i></i><i></i></div>
+          <span class="browser-url">localhost:9002/settings/audit</span>
+        </div>
+        <img src="/images/super_audit.png" width="3024" height="1654" alt="Страница аудита операций Super с журналом на хеш-цепочке и статусом целостности цепочки" loading="lazy" decoding="async">
+        <figcaption class="browser-cap">Представление аудита отдаёт <code>superd</code>. Записи связаны хеш-цепочкой, статус целостности показан прямо на странице.</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<section style="padding-top:0">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2 class="sec-title">Создано для реальной эксплуатации, а не для демо.</h2>
+      <p class="sec-lead">То, на что вы полагаетесь, когда что-то идёт не так — всё внутри бинарника под лицензией MIT.</p>
+    </div>
+
+    <div class="bento">
+      <article class="b-card">
+        <h3>REST, WebSocket-логи, метрики Prometheus</h3>
+        <p>CLI — тонкий клиент поверх тех же публичных эндпоинтов. Управляйте всеми операциями из скриптов и CI, смотрите логи в реальном времени, собирайте <code>/metrics</code> и открывайте Swagger UI, если он включён.</p>
+        <div class="mini-code"><span class="d"># создать и запустить программу</span>
+curl -X POST http://127.0.0.1:9002/api/v1/programs \
+  -H <span class="o">"Content-Type: application/json"</span> \
+  -d <span class="o">'{"name":"api-server","command":"./app"}'</span>
+<span class="g">ws://127.0.0.1:9002/ws?id=&lt;program_id&gt;</span>  <span class="d"># логи в реальном времени</span></div>
+      </article>
+
+      <article class="b-card">
+        <h3>Порядок запуска, health-гейты и cron-конкурентность</h3>
+        <p>Зависимые стартуют после прохождения health-проверок upstream. Ограниченные перезапуски с экспоненциальным backoff останавливают мигание. Для cron можно выбрать skip, queue или kill, если предыдущий запуск ещё жив — без накопления под нагрузкой.</p>
+        <div class="mini-code"><span class="d"># зависимости + health-гейт, затем поочерёдный перезапуск</span>
+depends_on = [<span class="o">"postgres"</span>, <span class="o">"redis"</span>]
+health_check = { type = <span class="o">"http"</span>, url = <span class="o">"http://127.0.0.1:8080/health"</span> }
+retry_limit = <span class="g">5</span>  <span class="d"># остановить бесконечное мигание</span>
+on_overlap = <span class="o">"skip"</span>  <span class="d"># cron: skip, queue, kill</span></div>
+      </article>
+
+      <article class="b-card">
+        <h3>Атомарное OTA с автооткатом</h3>
+        <p>Выпускайте конфигурацию и бинарники без рулетки. <code>reload --wait</code> и <code>restart --wait-healthy</code> возвращаются только когда сервисы действительно готовы.</p>
+      </article>
+
+      <article class="b-card">
+        <h3>Запрашивайте историю, а не grep по логам</h3>
+        <p>Краши, cron-запуски, перезапуски и восстановления хранятся в SQLite и доступны через CLI и API. Локальные хуки реагируют на <code>process_fatal</code> и другие события.</p>
+      </article>
+    </div>
+  </div>
+</section>
+
+{{ partial "home-c2/contact.html" . }}
+
+<div class="cta-wrap">
+<section class="cta-band">
+    <div class="wrap">
+    <div class="cta-grid">
+      <div class="inner">
+        <h2>Запускать — бесплатно.<br><span class="hl">Платите, только если нужно больше.</span></h2>
+        <p>Начните с полного open-source ядра. Добавляйте уведомления о событиях или изоляцию ресурсов, только когда стек действительно в них нуждается.</p>
+        <div class="cta-actions">
+          <a class="btn btn--brand" href="/docs/01-getting-started/quick-start/">Начать бесплатно</a>
+          <a class="btn btn--quiet" href="/docs/07-editions/feature-matrix/">Сравнить редакции</a>
+          <a class="btn btn--quiet" href="https://github.com/schiplat/super" target="_blank" rel="noopener">GitHub</a>
+        </div>
+        <div class="cta-fine">
+          <span>MIT-ядро</span>
+          <span>Без лицензионного ключа</span>
+          <span>Опциональные дополнения: <code>notify</code> и <code>isolation</code></span>
+        </div>
+      </div>
+      <aside class="cta-aside" aria-label="Сводка лицензий">
+        <div class="h">Бесплатное ядро</div>
+        <div class="row"><span>superd, аутентификация, RBAC</span><span class="v free">входит</span></div>
+        <div class="row"><span>аудит, панель, API</span><span class="v free">входит</span></div>
+        <div class="h">Платные плагины</div>
+        <div class="row"><span>notify.so</span><span class="v paid">опционально</span></div>
+        <div class="row"><span>isolation.so</span><span class="v paid">опционально</span></div>
+        <div class="h">Лицензионный ключ для ядра</div>
+        <div class="row"><span>не требуется</span><span class="v">бесплатно</span></div>
+      </aside>
+      </div>
+    </div>
+  </section>
+</div>
+</div>
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "Super",
+  "url": "https://super.docs.sconts.com/ru/",
+  "description": "Super — API-first менеджер процессов с открытым MIT-ядром: управление процессами, health-пробы, оркестрация зависимостей, аутентификация, SSO, RBAC, аудит, панель управления и OTA-деплой. Платными являются только два опциональных плагина.",
+  "applicationCategory": "DeveloperApplication",
+  "applicationSubCategory": "Process Manager",
+  "operatingSystem": "Linux, macOS, FreeBSD",
+  "inLanguage": "ru",
+  "softwareHelp": "https://super.docs.sconts.com/docs/01-getting-started/quick-start/",
+  "license": "https://opensource.org/license/mit",
+  "isAccessibleForFree": true,
+  "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "USD",
+    "description": "Ядро под лицензией MIT: без лицензионного ключа, ограничений по местам и срока действия."
+  },
+  "sameAs": [
+    "https://github.com/schiplat/super"
+  ],
+  "publisher": {
+    "@type": "Organization",
+    "name": "Project Super Team",
+    "url": "https://super.docs.sconts.com/"
+  }
+}
+</script>
+
+{{ partial "home-c2/script.html" . }}

@@ -1,0 +1,294 @@
+{{- /* 简体中文首页（layout: c2）— 由 content/_index.zh-cn.md 的 `homeLayout: c2` 启用。 */ -}}
+<div class="home-c2">
+<section class="hero">
+  <div class="wrap">
+    <div class="hero-grid">
+      <div>
+        <div class="hero-kicker">开源进程管理器</div>
+        <h1>核心免费。<br><span class="hl">仅两个插件付费。</span></h1>
+        <p class="hero-lead">Super 是面向任意可执行文件的 API 优先进程管理器。<strong>认证、SSO、RBAC、审计日志、仪表盘与整套编排引擎都内置在开源 <code>superd</code> 二进制中。</strong>授权仅涵盖两个可选附加插件 —— 即使不安装，一切照常运行。</p>
+        <div class="hero-actions">
+          <a class="btn btn--brand" href="/docs/01-getting-started/quick-start/">免费开始</a>
+          <a class="btn btn--ghost-dark" href="https://github.com/schiplat/super" target="_blank" rel="noopener">在 GitHub 查看</a>
+        </div>
+        <p class="hero-meta">MIT 许可 · 核心永久免费 · 无需 License Key · 2 个可选付费插件</p>
+      </div>
+
+      <div class="terminal" aria-label="仅核心安装示例">
+        <div class="term-head">
+          <span class="term-dots"><i></i><i></i><i></i></span>
+          <span class="path">仅核心安装</span>
+          <span class="badge">示例会话</span>
+          <button class="term-replay" type="button" hidden>重播</button>
+        </div>
+<pre><span class="row"><span class="p">$</span> <span class="cmd">superd --version</span></span><span class="row dim">superd 1.10.1</span><span class="row"><span class="p">$</span> <span class="cmd">super apply -f stack.toml</span></span><span class="row cm"># "Stack applied successfully."</span><span class="row"><span class="p">$</span> <span class="cmd">super list</span></span><span class="row"><span class="name">api-server</span>  <span class="ok">healthy</span>  4821  up 3h12m</span><span class="row"><span class="name">worker</span>      <span class="ok">healthy</span>  4890  up 2h48m</span><span class="row"><span class="p">$</span> <span class="cmd">super info api-server</span></span><span class="row dim">pid 4821 · restarts 0 · health http 200</span><span class="row"><span class="p">$</span> <span class="cmd">super logs api-server --tail 1</span></span><span class="row dim">INFO  listening on 0.0.0.0:8080</span><span class="row"><span class="p">$</span> <span class="cmd">super restart api-server --wait-healthy</span></span><span class="row cm">Success: 1, Failed: 0</span><span class="row"><span class="k">plugins</span> <span class="accent">0 of 2 paid plugins loaded</span></span><span class="row"><span class="k">license</span> none required</span></pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="boundary" id="boundary">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2 class="sec-title">一条分界线。线上所有能力都免费。</h2>
+      <p class="sec-lead">没有令人困惑的套餐，也没有被锁住的基础能力。MIT 核心就是完整的进程管理器。授权仅适用于<strong>恰好两个附加插件</strong> —— 事件通知与资源隔离。</p>
+    </div>
+
+    <div class="boundary-grid">
+      <article class="panel panel--core">
+        <div class="panel-top">
+          <span class="tag tag--core">免费开源</span>
+          <span class="side">MIT · 内置于 superd 二进制</span>
+        </div>
+        <h3>核心包含的一切</h3>
+        <p class="sub">安装二进制，这里的所有能力都可用。无 License Key、无席位限制、无到期时间。</p>
+
+        <ul class="core-list">
+          <li><div><b>进程托管</b><span class="t">任意可执行文件 —— Node.js、Python、Go、Rust、shell。声明式 TOML 或 JSON，通过 <code>super apply</code> 收敛。</span></div></li>
+          <li><div><b>健康检查与恢复</b><span class="t">TCP、HTTP 与 exec 探针；<code>autorestart</code>、退出码、退避与有界重启。</span></div></li>
+          <li><div><b>依赖编排</b><span class="t">启动顺序与健康门控 —— 上游通过后依赖项才启动。</span></div></li>
+          <li><div><b>事件账本与钩子</b><span class="t">可查询的 SQLite 崩溃、cron 运行与恢复历史，以及系统事件上的本地脚本。</span></div></li>
+          <li><div><b>失败安全 OTA 部署</b><span class="t">原子更新与自动回滚，外加 <code>reload --wait</code> 与 <code>restart --wait-healthy</code>。</span></div></li>
+          <li><div><b>Cron 与并发</b><span class="t">定时任务支持 skip、queue 或 kill 重叠策略。</span></div></li>
+          <li><div><b>认证、SSO 与 RBAC</b><span class="t">Admin secret、命名 API Token、Signet OIDC SSO，以及 <code>viewer</code> / <code>operator</code> / <code>admin</code> 角色。</span></div></li>
+          <li><div><b>操作审计</b><span class="t">哈希链 <code>logs/audit.jsonl</code>，审计告警同步镜像到事件历史。</span></div></li>
+          <li><div><b>内嵌仪表盘</b><span class="t">概览、程序、栈、日志、事件与安全信号 —— 由 <code>superd</code> 自身提供。</span></div></li>
+          <li><div><b>API 优先控制面</b><span class="t">REST 端点、WebSocket 日志流、Prometheus <code>/metrics</code> 与可选 Swagger UI。</span></div></li>
+        </ul>
+
+        <div class="panel-foot">
+          <span class="guarantee">无需 Key · 无席位上限 · 永不过期</span>
+          <a href="/docs/07-editions/feature-matrix/">完整版本矩阵 →</a>
+        </div>
+      </article>
+
+      <article class="panel panel--paid">
+        <div class="panel-top">
+          <span class="tag tag--paid">付费 · 可选</span>
+          <span class="side">仅 2 个插件，别无其他</span>
+        </div>
+        <h3>只有需要时才添加</h3>
+        <p class="sub">付费能力以签名共享库形式交付于 <code>$SUPER_ROOT/plugins/</code>，仅当 License Key 授权时才加载。</p>
+
+        <div class="paid-item">
+          <div class="paid-item-head">
+            <h4>事件通知</h4>
+            <span class="file">notify.so</span>
+          </div>
+          <ul>
+            <li>Webhook 渠道 —— Slack、钉钉、飞书、自定义 URL</li>
+            <li>事件风暴抑制</li>
+            <li>在 <code>process_fatal</code> 等系统事件上推送</li>
+            <li>通过 <code>conf/notify.toml</code> 热重载</li>
+          </ul>
+          <a href="/docs/05-advanced-management/event-notifications/">事件通知文档 →</a>
+        </div>
+
+        <div class="paid-item">
+          <div class="paid-item-head">
+            <h4>资源隔离</h4>
+            <span class="file">isolation.so</span>
+          </div>
+          <ul>
+            <li>按程序设置 cgroups v2 CPU 与内存限制</li>
+            <li>无需重启即可修改运行中程序的限制</li>
+            <li>通过 <code>super update --cpu</code> / <code>--memory</code> 实时更新</li>
+          </ul>
+          <p class="linux-note">仅支持 Linux —— 不支持 macOS、Windows 或 FreeBSD。</p>
+          <a href="/docs/05-advanced-management/resource-isolation/">资源隔离文档 →</a>
+        </div>
+
+        <div class="paid-callout"><strong>两个都不装，什么也不会坏。</strong>免费核心可端到端运行你的技术栈。一份订阅涵盖两个插件，并提供 90 天免费试用。</div>
+
+        <div class="paid-actions">
+          <a class="primary" href="/go/pro/" target="_blank" rel="noopener">了解 Super Pro →</a>
+          <a href="/docs/05-advanced-management/" target="_blank" rel="noopener">插件文档</a>
+        </div>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section class="flow" id="flow">
+  <div class="wrap">
+    <div class="flow-grid">
+      <div>
+        <h2 class="sec-title">从一份配置文件到一个运行中的技术栈。</h2>
+        <p class="sec-lead">无需授权步骤。无需激活服务器。安装 <code>superd</code>，描述你的程序，剩下的交给核心。</p>
+
+        <div class="steps">
+          <div class="step">
+            <span class="n">01</span>
+            <div><b>描述你的技术栈</b><span>用 TOML 或 JSON 定义程序 —— 任意二进制，含命令、依赖与健康检查。</span></div>
+          </div>
+          <div class="step">
+            <span class="n">02</span>
+            <div><b>一条命令完成收敛</b><span><code>super apply</code> 让运行态与文件保持一致。每次部署都可在 CI 中安全执行。</span></div>
+          </div>
+          <div class="step">
+            <span class="n">03</span>
+            <div><b>观测、查询、自动化</b><span>仪表盘、事件历史、WebSocket 日志与 Prometheus 指标 —— 全部由同一个二进制提供。</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="shell" aria-label="核心命令示例">
+        <div class="shell-head">
+          <span class="shell-dots"><i></i><i></i><i></i></span>
+          <span>~/stack</span>
+          <span class="r">仅核心 · 无需 Key</span>
+        </div>
+<pre><span class="cm"># 1 · 应用栈定义</span>
+<span class="p">$</span> super apply -f stack.toml
+
+<span class="cm"># 2 · 检查健康与事件账本</span>
+<span class="p">$</span> super list
+<span class="p">$</span> super events api-server --limit 5
+
+<span class="cm"># 3 · 同样的操作走 HTTP</span>
+<span class="p">$</span> curl http://127.0.0.1:9002/api/v1/programs
+<span class="p">$</span> curl http://127.0.0.1:9002/metrics
+<span class="cm"># 日志通过 ws://127.0.0.1:9002/ws?id=&lt;program_id&gt; 流式推送</span>
+
+<span class="cm"># 审计日志始终开启</span>
+<span class="p">$</span> tail -f "$SUPER_ROOT/logs/audit.jsonl"</pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="proof-grid">
+      <div>
+        <h2 class="sec-title">内置的安全与可观测性不是加价项。</h2>
+        <p class="sec-lead">多数工具额外收费的管控能力，在这里属于开源二进制的一部分。</p>
+        <ul class="proof-points">
+          <li><div><b>Signet OIDC SSO 与命名 API Token</b><span>使用身份提供商登录，或为每个自动化任务签发带角色范围的 Token。</span></div></li>
+          <li><div><b>三角色 RBAC</b><span><code>viewer</code>、<code>operator</code> 与 <code>admin</code> 在 API 与仪表盘全链路生效 —— viewer 在概览页也保持安全。</span></div></li>
+          <li><div><b>哈希链操作审计</b><span>每个状态变更请求与敏感读取都会追加到 <code>logs/audit.jsonl</code>。审计告警会在事件历史中呈现。</span></div></li>
+          <li><div><b>覆盖所有角色的安全信号</b><span>概览页展示 24 小时告警摘要，管理员可下钻到审计，其他角色可下钻到事件。</span></div></li>
+        </ul>
+      </div>
+
+      <figure class="browser" style="margin:0">
+        <div class="browser-bar">
+          <div class="browser-dots"><i></i><i></i><i></i></div>
+          <span class="browser-url">localhost:9002/settings/audit</span>
+        </div>
+        <img src="/images/super_audit.png" width="3024" height="1654" alt="Super 操作审计页面，展示带链完整性状态的哈希链审计日志" loading="lazy" decoding="async">
+        <figcaption class="browser-cap">审计视图由 <code>superd</code> 提供。记录采用哈希链，页面直接展示完整性状态。</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<section style="padding-top:0">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2 class="sec-title">为真实运维打造，而非演示。</h2>
+      <p class="sec-lead">出问题时真正依赖的部分 —— 全部位于 MIT 许可的二进制之中。</p>
+    </div>
+
+    <div class="bento">
+      <article class="b-card">
+        <h3>REST、WebSocket 日志、Prometheus 指标</h3>
+        <p>CLI 只是同一套公开端点上的轻量客户端。用脚本与 CI 驱动所有操作，实时流式查看日志，抓取 <code>/metrics</code>，启用后可打开 Swagger UI。</p>
+        <div class="mini-code"><span class="d"># 创建并启动程序</span>
+curl -X POST http://127.0.0.1:9002/api/v1/programs \
+  -H <span class="o">"Content-Type: application/json"</span> \
+  -d <span class="o">'{"name":"api-server","command":"./app"}'</span>
+<span class="g">ws://127.0.0.1:9002/ws?id=&lt;program_id&gt;</span>  <span class="d"># 实时日志</span></div>
+      </article>
+
+      <article class="b-card">
+        <h3>启动顺序、健康门控与 cron 并发</h3>
+        <p>上游通过健康检查后依赖项才启动。有界重启配合指数退避，阻止反复抖动。Cron 任务在上一次仍在运行时选择 skip、queue 或 kill —— 高负载下不会堆积。</p>
+        <div class="mini-code"><span class="d"># 依赖 + 健康门控，随后错峰重启</span>
+depends_on = [<span class="o">"postgres"</span>, <span class="o">"redis"</span>]
+health_check = { type = <span class="o">"http"</span>, url = <span class="o">"http://127.0.0.1:8080/health"</span> }
+retry_limit = <span class="g">5</span>  <span class="d"># 阻止无限抖动</span>
+on_overlap = <span class="o">"skip"</span>  <span class="d"># cron：skip、queue、kill</span></div>
+      </article>
+
+      <article class="b-card">
+        <h3>原子 OTA 与自动回滚</h3>
+        <p>发布配置与二进制不再靠掷骰子。<code>reload --wait</code> 与 <code>restart --wait-healthy</code> 仅在服务真正就绪后才返回。</p>
+      </article>
+
+      <article class="b-card">
+        <h3>查询历史，而不是 grep 日志</h3>
+        <p>崩溃、cron 运行、重启与恢复都存入 SQLite，可通过 CLI 与 API 查询。本地钩子可响应 <code>process_fatal</code> 等事件。</p>
+      </article>
+    </div>
+  </div>
+</section>
+
+{{ partial "home-c2/contact.html" . }}
+
+<div class="cta-wrap">
+<section class="cta-band">
+    <div class="wrap">
+    <div class="cta-grid">
+      <div class="inner">
+        <h2>运行免费。<br><span class="hl">只有需要更多时才付费。</span></h2>
+        <p>从完整的开源核心开始。仅当你的技术栈真正需要时，再添加事件通知或资源隔离。</p>
+        <div class="cta-actions">
+          <a class="btn btn--brand" href="/docs/01-getting-started/quick-start/">免费开始</a>
+          <a class="btn btn--quiet" href="/docs/07-editions/feature-matrix/">对比版本</a>
+          <a class="btn btn--quiet" href="https://github.com/schiplat/super" target="_blank" rel="noopener">GitHub</a>
+        </div>
+        <div class="cta-fine">
+          <span>MIT 核心</span>
+          <span>无需 License Key</span>
+          <span>可选插件：<code>notify</code> 与 <code>isolation</code></span>
+        </div>
+      </div>
+      <aside class="cta-aside" aria-label="授权摘要">
+        <div class="h">免费核心</div>
+        <div class="row"><span>superd、认证、RBAC</span><span class="v free">已包含</span></div>
+        <div class="row"><span>审计、仪表盘、API</span><span class="v free">已包含</span></div>
+        <div class="h">付费插件</div>
+        <div class="row"><span>notify.so</span><span class="v paid">可选</span></div>
+        <div class="row"><span>isolation.so</span><span class="v paid">可选</span></div>
+        <div class="h">核心 License Key</div>
+        <div class="row"><span>无需</span><span class="v">免费</span></div>
+      </aside>
+      </div>
+    </div>
+  </section>
+</div>
+</div>
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "Super",
+  "url": "https://super.docs.sconts.com/zh-cn/",
+  "description": "Super 是 MIT 开源核心的 API 优先进程管理器：内置进程托管、健康检查、依赖编排、认证、SSO、RBAC、审计日志、仪表盘与 OTA 部署，仅两个可选插件付费。",
+  "applicationCategory": "DeveloperApplication",
+  "applicationSubCategory": "Process Manager",
+  "operatingSystem": "Linux, macOS, FreeBSD",
+  "inLanguage": "zh-CN",
+  "softwareHelp": "https://super.docs.sconts.com/docs/01-getting-started/quick-start/",
+  "license": "https://opensource.org/license/mit",
+  "isAccessibleForFree": true,
+  "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "USD",
+    "description": "MIT 许可核心，无 License Key、席位限制或到期时间。"
+  },
+  "sameAs": [
+    "https://github.com/schiplat/super"
+  ],
+  "publisher": {
+    "@type": "Organization",
+    "name": "Project Super Team",
+    "url": "https://super.docs.sconts.com/"
+  }
+}
+</script>
+
+{{ partial "home-c2/script.html" . }}

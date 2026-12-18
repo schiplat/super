@@ -1,0 +1,294 @@
+{{- /* Página de inicio en español (layout: c2) — se activa con `homeLayout: c2` en content/_index.es.md. */ -}}
+<div class="home-c2">
+<section class="hero">
+  <div class="wrap">
+    <div class="hero-grid">
+      <div>
+        <div class="hero-kicker">Gestor de procesos de código abierto</div>
+        <h1>El núcleo es gratis.<br><span class="hl">Solo dos plugins son de pago.</span></h1>
+        <p class="hero-lead">Super es un gestor de procesos API-first para cualquier ejecutable. <strong>La autenticación, SSO, RBAC, el registro de auditoría, el panel y todo el motor de orquestación están integrados en el binario open source <code>superd</code>.</strong> La licencia cubre solo dos complementos opcionales — y todo funciona sin ellos.</p>
+        <div class="hero-actions">
+          <a class="btn btn--brand" href="/docs/01-getting-started/quick-start/">Empezar gratis</a>
+          <a class="btn btn--ghost-dark" href="https://github.com/schiplat/super" target="_blank" rel="noopener">Ver en GitHub</a>
+        </div>
+        <p class="hero-meta">Licencia MIT · Núcleo gratis para siempre · Sin clave de licencia · 2 plugins opcionales de pago</p>
+      </div>
+
+      <div class="terminal" aria-label="Ejemplo de instalación solo con el núcleo">
+        <div class="term-head">
+          <span class="term-dots"><i></i><i></i><i></i></span>
+          <span class="path">instalación solo núcleo</span>
+          <span class="badge">sesión de ejemplo</span>
+          <button class="term-replay" type="button" hidden>reproducir</button>
+        </div>
+<pre><span class="row"><span class="p">$</span> <span class="cmd">superd --version</span></span><span class="row dim">superd 1.10.1</span><span class="row"><span class="p">$</span> <span class="cmd">super apply -f stack.toml</span></span><span class="row cm"># "Stack applied successfully."</span><span class="row"><span class="p">$</span> <span class="cmd">super list</span></span><span class="row"><span class="name">api-server</span>  <span class="ok">healthy</span>  4821  up 3h12m</span><span class="row"><span class="name">worker</span>      <span class="ok">healthy</span>  4890  up 2h48m</span><span class="row"><span class="p">$</span> <span class="cmd">super info api-server</span></span><span class="row dim">pid 4821 · restarts 0 · health http 200</span><span class="row"><span class="p">$</span> <span class="cmd">super logs api-server --tail 1</span></span><span class="row dim">INFO  listening on 0.0.0.0:8080</span><span class="row"><span class="p">$</span> <span class="cmd">super restart api-server --wait-healthy</span></span><span class="row cm">Success: 1, Failed: 0</span><span class="row"><span class="k">plugins</span> <span class="accent">0 of 2 paid plugins loaded</span></span><span class="row"><span class="k">license</span> none required</span></pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="boundary" id="boundary">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2 class="sec-title">Una línea. Todo lo que está por encima es gratis.</h2>
+      <p class="sec-lead">Sin planes confusos ni funciones básicas bloqueadas. El núcleo MIT es el gestor de procesos completo. La licencia se aplica a <strong>exactamente dos complementos</strong> — Notificaciones de eventos y Aislamiento de recursos.</p>
+    </div>
+
+    <div class="boundary-grid">
+      <article class="panel panel--core">
+        <div class="panel-top">
+          <span class="tag tag--core">Gratis y open source</span>
+          <span class="side">MIT · dentro del binario superd</span>
+        </div>
+        <h3>Todo lo que incluye el núcleo</h3>
+        <p class="sub">Instala el binario y cada capacidad de aquí está disponible. Sin clave de licencia, sin límites de asientos, sin caducidad.</p>
+
+        <ul class="core-list">
+          <li><div><b>Supervisión de procesos</b><span class="t">Cualquier ejecutable — Node.js, Python, Go, Rust, shell. TOML o JSON declarativo, convergido con <code>super apply</code>.</span></div></li>
+          <li><div><b>Health checks y recuperación</b><span class="t">Sondas TCP, HTTP y exec; <code>autorestart</code>, códigos de salida, backoff y reinicios acotados.</span></div></li>
+          <li><div><b>Orquestación de dependencias</b><span class="t">Orden de arranque y puertas de salud — los upstream pasan antes de iniciar los dependientes.</span></div></li>
+          <li><div><b>Ledger de eventos y hooks</b><span class="t">Historial SQLite consultable de crashes, ejecuciones cron y recuperaciones, más scripts locales en eventos del sistema.</span></div></li>
+          <li><div><b>Despliegues OTA fail-safe</b><span class="t">Actualizaciones atómicas con rollback automático, más <code>reload --wait</code> y <code>restart --wait-healthy</code>.</span></div></li>
+          <li><div><b>Cron y concurrencia</b><span class="t">Tareas programadas con políticas de solapamiento skip, queue o kill.</span></div></li>
+          <li><div><b>Autenticación, SSO y RBAC</b><span class="t">Admin secret, tokens API con nombre, SSO OIDC Signet y roles <code>viewer</code> / <code>operator</code> / <code>admin</code>.</span></div></li>
+          <li><div><b>Auditoría de operaciones</b><span class="t"><code>logs/audit.jsonl</code> encadenado por hash, con alertas de auditoría replicadas en el historial de eventos.</span></div></li>
+          <li><div><b>Panel integrado</b><span class="t">Descripción general, programas, stacks, logs, eventos y señales de seguridad — servido por el propio <code>superd</code>.</span></div></li>
+          <li><div><b>Plano de control API-first</b><span class="t">Endpoints REST, streaming de logs por WebSocket, <code>/metrics</code> de Prometheus y Swagger UI opcional.</span></div></li>
+        </ul>
+
+        <div class="panel-foot">
+          <span class="guarantee">Sin clave · Sin límites de asientos · Sin caducidad</span>
+          <a href="/docs/07-editions/feature-matrix/">Matriz completa de ediciones →</a>
+        </div>
+      </article>
+
+      <article class="panel panel--paid">
+        <div class="panel-top">
+          <span class="tag tag--paid">De pago · Opcional</span>
+          <span class="side">2 plugins, nada más</span>
+        </div>
+        <h3>Añádelos solo si los necesitas</h3>
+        <p class="sub">Las capacidades de pago se distribuyen como bibliotecas compartidas firmadas en <code>$SUPER_ROOT/plugins/</code> y solo se cargan cuando tu clave de licencia las autoriza.</p>
+
+        <div class="paid-item">
+          <div class="paid-item-head">
+            <h4>Notificaciones de eventos</h4>
+            <span class="file">notify.so</span>
+          </div>
+          <ul>
+            <li>Canales webhook — Slack, DingTalk, Feishu, URLs personalizadas</li>
+            <li>Supresión de tormentas durante ráfagas de incidentes</li>
+            <li>Envío en <code>process_fatal</code> y otros eventos del sistema</li>
+            <li>Recarga en caliente mediante <code>conf/notify.toml</code></li>
+          </ul>
+          <a href="/docs/05-advanced-management/event-notifications/">Docs de notificaciones de eventos →</a>
+        </div>
+
+        <div class="paid-item">
+          <div class="paid-item-head">
+            <h4>Aislamiento de recursos</h4>
+            <span class="file">isolation.so</span>
+          </div>
+          <ul>
+            <li>Límites de CPU y memoria con cgroups v2 por programa</li>
+            <li>Cambia límites en un programa en ejecución sin reiniciar</li>
+            <li>Actualizaciones en vivo con <code>super update --cpu</code> / <code>--memory</code></li>
+          </ul>
+          <p class="linux-note">Solo Linux — no disponible en macOS, Windows ni FreeBSD.</p>
+          <a href="/docs/05-advanced-management/resource-isolation/">Docs de aislamiento de recursos →</a>
+        </div>
+
+        <div class="paid-callout"><strong>No instales ninguno y nada se rompe.</strong> El núcleo gratuito ejecuta tu stack de principio a fin. Una suscripción cubre ambos plugins, con una prueba gratuita de 90 días.</div>
+
+        <div class="paid-actions">
+          <a class="primary" href="/go/pro/" target="_blank" rel="noopener">Conocer Super Pro →</a>
+          <a href="/docs/05-advanced-management/" target="_blank" rel="noopener">Docs de plugins</a>
+        </div>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section class="flow" id="flow">
+  <div class="wrap">
+    <div class="flow-grid">
+      <div>
+        <h2 class="sec-title">De un archivo de configuración a un stack en marcha.</h2>
+        <p class="sec-lead">Sin paso de licencia. Sin servidor de activación. Instala <code>superd</code>, describe tus programas y deja que el núcleo haga el resto.</p>
+
+        <div class="steps">
+          <div class="step">
+            <span class="n">01</span>
+            <div><b>Describe tu stack</b><span>Programas en TOML o JSON — cualquier binario, con comandos, dependencias y health checks.</span></div>
+          </div>
+          <div class="step">
+            <span class="n">02</span>
+            <div><b>Converge con un comando</b><span><code>super apply</code> alinea el estado vivo con el archivo. Seguro para ejecutar desde CI en cada despliegue.</span></div>
+          </div>
+          <div class="step">
+            <span class="n">03</span>
+            <div><b>Observa, consulta, automatiza</b><span>Panel, historial de eventos, logs WebSocket y métricas Prometheus — todo servido por el mismo binario.</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="shell" aria-label="Ejemplo de comandos del núcleo">
+        <div class="shell-head">
+          <span class="shell-dots"><i></i><i></i><i></i></span>
+          <span>~/stack</span>
+          <span class="r">solo núcleo · sin clave</span>
+        </div>
+<pre><span class="cm"># 1 · aplicar la definición del stack</span>
+<span class="p">$</span> super apply -f stack.toml
+
+<span class="cm"># 2 · comprobar salud y ledger de eventos</span>
+<span class="p">$</span> super list
+<span class="p">$</span> super events api-server --limit 5
+
+<span class="cm"># 3 · las mismas operaciones por HTTP</span>
+<span class="p">$</span> curl http://127.0.0.1:9002/api/v1/programs
+<span class="p">$</span> curl http://127.0.0.1:9002/metrics
+<span class="cm"># los logs se transmiten en ws://127.0.0.1:9002/ws?id=&lt;program_id&gt;</span>
+
+<span class="cm"># el registro de auditoría siempre está activo</span>
+<span class="p">$</span> tail -f "$SUPER_ROOT/logs/audit.jsonl"</pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="proof-grid">
+      <div>
+        <h2 class="sec-title">La seguridad y visibilidad integradas no son un extra de venta.</h2>
+        <p class="sec-lead">Los controles que la mayoría de herramientas cobran aparte forman parte del binario open source.</p>
+        <ul class="proof-points">
+          <li><div><b>SSO OIDC Signet y tokens API con nombre</b><span>Inicia sesión con tu proveedor de identidad o emite tokens con alcance de rol por automatización.</span></div></li>
+          <li><div><b>RBAC de tres roles</b><span><code>viewer</code>, <code>operator</code> y <code>admin</code> aplicados en la API y el panel — los viewers se mantienen seguros en la descripción general.</span></div></li>
+          <li><div><b>Auditoría de operaciones encadenada por hash</b><span>Cada petición que cambia estado y lectura sensible se añade a <code>logs/audit.jsonl</code>. Las alertas de auditoría aparecen en el historial de eventos.</span></div></li>
+          <li><div><b>Señales de seguridad para todos los roles</b><span>Resumen de alertas de 24 horas en la descripción general, con detalle de auditoría para admins y de eventos para el resto.</span></div></li>
+        </ul>
+      </div>
+
+      <figure class="browser" style="margin:0">
+        <div class="browser-bar">
+          <div class="browser-dots"><i></i><i></i><i></i></div>
+          <span class="browser-url">localhost:9002/settings/audit</span>
+        </div>
+        <img src="/images/super_audit.png" width="3024" height="1654" alt="Página de auditoría de operaciones de Super mostrando un registro encadenado por hash con su estado de integridad" loading="lazy" decoding="async">
+        <figcaption class="browser-cap">La vista de auditoría la sirve <code>superd</code>. Los registros están encadenados por hash y el estado de integridad se muestra en la página.</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<section style="padding-top:0">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2 class="sec-title">Hecho para operaciones reales, no para demos.</h2>
+      <p class="sec-lead">Las partes de las que dependes cuando algo va mal — todas dentro del binario con licencia MIT.</p>
+    </div>
+
+    <div class="bento">
+      <article class="b-card">
+        <h3>REST, logs WebSocket, métricas Prometheus</h3>
+        <p>La CLI es un cliente ligero sobre los mismos endpoints públicos. Dirige cada operación desde scripts y CI, transmite logs en vivo, scrapea <code>/metrics</code> y abre Swagger UI cuando está habilitado.</p>
+        <div class="mini-code"><span class="d"># crear e iniciar un programa</span>
+curl -X POST http://127.0.0.1:9002/api/v1/programs \
+  -H <span class="o">"Content-Type: application/json"</span> \
+  -d <span class="o">'{"name":"api-server","command":"./app"}'</span>
+<span class="g">ws://127.0.0.1:9002/ws?id=&lt;program_id&gt;</span>  <span class="d"># logs en vivo</span></div>
+      </article>
+
+      <article class="b-card">
+        <h3>Orden de arranque, puertas de salud y concurrencia cron</h3>
+        <p>Los upstream superan los health checks antes de arrancar los dependientes. Reinicios acotados con backoff exponencial evitan el flapping. Los jobs cron eligen skip, queue o kill cuando la ejecución anterior sigue viva — sin acumulaciones bajo carga.</p>
+        <div class="mini-code"><span class="d"># dependencia + puerta de salud, luego reinicio escalonado</span>
+depends_on = [<span class="o">"postgres"</span>, <span class="o">"redis"</span>]
+health_check = { type = <span class="o">"http"</span>, url = <span class="o">"http://127.0.0.1:8080/health"</span> }
+retry_limit = <span class="g">5</span>  <span class="d"># evitar flapping infinito</span>
+on_overlap = <span class="o">"skip"</span>  <span class="d"># cron: skip, queue, kill</span></div>
+      </article>
+
+      <article class="b-card">
+        <h3>OTA atómico con rollback automático</h3>
+        <p>Despliega configuración y binarios sin ruleta. <code>reload --wait</code> y <code>restart --wait-healthy</code> solo vuelven cuando los servicios están realmente listos.</p>
+      </article>
+
+      <article class="b-card">
+        <h3>Consulta el historial en lugar de grepear logs</h3>
+        <p>Crashes, ejecuciones cron, reinicios y recuperaciones se guardan en SQLite y se consultan por CLI y API. Los hooks locales reaccionan a <code>process_fatal</code> y otros eventos.</p>
+      </article>
+    </div>
+  </div>
+</section>
+
+{{ partial "home-c2/contact.html" . }}
+
+<div class="cta-wrap">
+<section class="cta-band">
+    <div class="wrap">
+    <div class="cta-grid">
+      <div class="inner">
+        <h2>Gratis para ejecutar.<br><span class="hl">De pago solo si quieres más.</span></h2>
+        <p>Empieza con el núcleo open source completo. Añade Notificaciones de eventos o Aislamiento de recursos solo cuando tu stack realmente los necesite.</p>
+        <div class="cta-actions">
+          <a class="btn btn--brand" href="/docs/01-getting-started/quick-start/">Empezar gratis</a>
+          <a class="btn btn--quiet" href="/docs/07-editions/feature-matrix/">Comparar ediciones</a>
+          <a class="btn btn--quiet" href="https://github.com/schiplat/super" target="_blank" rel="noopener">GitHub</a>
+        </div>
+        <div class="cta-fine">
+          <span>Núcleo MIT</span>
+          <span>Sin clave de licencia</span>
+          <span>Complementos opcionales: <code>notify</code> y <code>isolation</code></span>
+        </div>
+      </div>
+      <aside class="cta-aside" aria-label="Resumen de licencia">
+        <div class="h">Núcleo gratuito</div>
+        <div class="row"><span>superd, auth, RBAC</span><span class="v free">incluido</span></div>
+        <div class="row"><span>auditoría, panel, API</span><span class="v free">incluido</span></div>
+        <div class="h">Plugins de pago</div>
+        <div class="row"><span>notify.so</span><span class="v paid">opcional</span></div>
+        <div class="row"><span>isolation.so</span><span class="v paid">opcional</span></div>
+        <div class="h">Clave de licencia del núcleo</div>
+        <div class="row"><span>no requerida</span><span class="v">gratis</span></div>
+      </aside>
+      </div>
+    </div>
+  </section>
+</div>
+</div>
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "Super",
+  "url": "https://super.docs.sconts.com/es/",
+  "description": "Super es un gestor de procesos API-first con núcleo MIT gratuito: supervisión, health checks, orquestación de dependencias, auth, SSO, RBAC, auditoría, panel y despliegues OTA. Solo dos plugins opcionales son de pago.",
+  "applicationCategory": "DeveloperApplication",
+  "applicationSubCategory": "Process Manager",
+  "operatingSystem": "Linux, macOS, FreeBSD",
+  "inLanguage": "es",
+  "softwareHelp": "https://super.docs.sconts.com/docs/01-getting-started/quick-start/",
+  "license": "https://opensource.org/license/mit",
+  "isAccessibleForFree": true,
+  "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "USD",
+    "description": "Núcleo con licencia MIT, sin clave de licencia, límites de asientos ni caducidad."
+  },
+  "sameAs": [
+    "https://github.com/schiplat/super"
+  ],
+  "publisher": {
+    "@type": "Organization",
+    "name": "Project Super Team",
+    "url": "https://super.docs.sconts.com/"
+  }
+}
+</script>
+
+{{ partial "home-c2/script.html" . }}

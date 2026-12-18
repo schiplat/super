@@ -1,0 +1,294 @@
+{{- /* 日本語トップページ（layout: c2）— content/_index.ja.md の `homeLayout: c2` で有効になります。 */ -}}
+<div class="home-c2">
+<section class="hero">
+  <div class="wrap">
+    <div class="hero-grid">
+      <div>
+        <div class="hero-kicker">オープンソースのプロセスマネージャー</div>
+        <h1>コアは無料。<br><span class="hl">有料プラグインは 2 つだけ。</span></h1>
+        <p class="hero-lead">Super は任意の実行ファイルを管理できる API ファースト型プロセスマネージャーです。<strong>認証、SSO、RBAC、監査ログ、ダッシュボード、そしてオーケストレーションエンジンのすべてがオープンソースの <code>superd</code> バイナリに組み込まれています。</strong>ライセンスが必要なのは 2 つのオプションアドオンだけ — 導入しなくてもすべて動作します。</p>
+        <div class="hero-actions">
+          <a class="btn btn--brand" href="/docs/01-getting-started/quick-start/">無料で始める</a>
+          <a class="btn btn--ghost-dark" href="https://github.com/schiplat/super" target="_blank" rel="noopener">GitHub で見る</a>
+        </div>
+        <p class="hero-meta">MIT ライセンス · コアは永年無料 · ライセンスキー不要 · 有料プラグインは 2 つのみ</p>
+      </div>
+
+      <div class="terminal" aria-label="コアのみのインストール例">
+        <div class="term-head">
+          <span class="term-dots"><i></i><i></i><i></i></span>
+          <span class="path">コアのみインストール</span>
+          <span class="badge">サンプルセッション</span>
+          <button class="term-replay" type="button" hidden>リプレイ</button>
+        </div>
+<pre><span class="row"><span class="p">$</span> <span class="cmd">superd --version</span></span><span class="row dim">superd 1.10.1</span><span class="row"><span class="p">$</span> <span class="cmd">super apply -f stack.toml</span></span><span class="row cm"># "Stack applied successfully."</span><span class="row"><span class="p">$</span> <span class="cmd">super list</span></span><span class="row"><span class="name">api-server</span>  <span class="ok">healthy</span>  4821  up 3h12m</span><span class="row"><span class="name">worker</span>      <span class="ok">healthy</span>  4890  up 2h48m</span><span class="row"><span class="p">$</span> <span class="cmd">super info api-server</span></span><span class="row dim">pid 4821 · restarts 0 · health http 200</span><span class="row"><span class="p">$</span> <span class="cmd">super logs api-server --tail 1</span></span><span class="row dim">INFO  listening on 0.0.0.0:8080</span><span class="row"><span class="p">$</span> <span class="cmd">super restart api-server --wait-healthy</span></span><span class="row cm">Success: 1, Failed: 0</span><span class="row"><span class="k">plugins</span> <span class="accent">0 of 2 paid plugins loaded</span></span><span class="row"><span class="k">license</span> none required</span></pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="boundary" id="boundary">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2 class="sec-title">境界線はひとつ。その上はすべて無料。</h2>
+      <p class="sec-lead">ややこしいプランも、ロックされた基本機能もありません。MIT コアが完全なプロセスマネージャーです。ライセンスが適用されるのは<strong>ちょうど 2 つのアドオン</strong> — イベント通知とリソース分離です。</p>
+    </div>
+
+    <div class="boundary-grid">
+      <article class="panel panel--core">
+        <div class="panel-top">
+          <span class="tag tag--core">無料・オープンソース</span>
+          <span class="side">MIT · superd バイナリに内蔵</span>
+        </div>
+        <h3>コアに含まれるすべて</h3>
+        <p class="sub">バイナリをインストールすれば、ここにあるすべての機能が利用できます。ライセンスキー不要、シート制限なし、有効期限なし。</p>
+
+        <ul class="core-list">
+          <li><div><b>プロセス管理</b><span class="t">任意の実行ファイル — Node.js、Python、Go、Rust、シェル。宣言的な TOML または JSON を <code>super apply</code> で収束。</span></div></li>
+          <li><div><b>ヘルスチェックと復旧</b><span class="t">TCP、HTTP、exec プローブ。<code>autorestart</code>、終了コード、バックオフ、有界リトライ。</span></div></li>
+          <li><div><b>依存関係オーケストレーション</b><span class="t">起動順とヘルスゲート — 上流が通過してから依存先が起動。</span></div></li>
+          <li><div><b>イベント台帳とフック</b><span class="t">クラッシュ、cron 実行、復旧の照会可能な SQLite 履歴、およびシステムイベントに対するローカルスクリプト。</span></div></li>
+          <li><div><b>フェイルセーフ OTA デプロイ</b><span class="t">自動ロールバック付きのアトミック更新、さらに <code>reload --wait</code> と <code>restart --wait-healthy</code>。</span></div></li>
+          <li><div><b>Cron と並行制御</b><span class="t">skip、queue、kill の重複ポリシーを備えたスケジュールジョブ。</span></div></li>
+          <li><div><b>認証、SSO、RBAC</b><span class="t">Admin secret、名前付き API トークン、Signet OIDC SSO、<code>viewer</code> / <code>operator</code> / <code>admin</code> の各ロール。</span></div></li>
+          <li><div><b>操作監査</b><span class="t">ハッシュチェーン化された <code>logs/audit.jsonl</code>。監査アラートはイベント履歴にもミラーリング。</span></div></li>
+          <li><div><b>組み込みダッシュボード</b><span class="t">概要、プログラム、スタック、ログ、イベント、セキュリティシグナル — <code>superd</code> 自身が提供。</span></div></li>
+          <li><div><b>API ファーストのコントロールプレーン</b><span class="t">REST エンドポイント、WebSocket ログストリーム、Prometheus <code>/metrics</code>、オプションの Swagger UI。</span></div></li>
+        </ul>
+
+        <div class="panel-foot">
+          <span class="guarantee">キー不要 · シート上限なし · 期限なし</span>
+          <a href="/docs/07-editions/feature-matrix/">エディション比較表 →</a>
+        </div>
+      </article>
+
+      <article class="panel panel--paid">
+        <div class="panel-top">
+          <span class="tag tag--paid">有料 · オプション</span>
+          <span class="side">プラグインは 2 つだけ、それ以上はなし</span>
+        </div>
+        <h3>必要なときだけ追加</h3>
+        <p class="sub">有料機能は署名付き共有ライブラリとして <code>$SUPER_ROOT/plugins/</code> に配置され、ライセンスキーで承認された場合のみ読み込まれます。</p>
+
+        <div class="paid-item">
+          <div class="paid-item-head">
+            <h4>イベント通知</h4>
+            <span class="file">notify.so</span>
+          </div>
+          <ul>
+            <li>Webhook チャネル — Slack、DingTalk、Feishu、カスタム URL</li>
+            <li>インシデント発生時のイベントストーム抑制</li>
+            <li><code>process_fatal</code> などのシステムイベントでプッシュ通知</li>
+            <li><code>conf/notify.toml</code> によるホットリロード</li>
+          </ul>
+          <a href="/docs/05-advanced-management/event-notifications/">イベント通知ドキュメント →</a>
+        </div>
+
+        <div class="paid-item">
+          <div class="paid-item-head">
+            <h4>リソース分離</h4>
+            <span class="file">isolation.so</span>
+          </div>
+          <ul>
+            <li>プログラムごとの cgroups v2 CPU・メモリ制限</li>
+            <li>再起動なしで実行中プログラムの制限を変更</li>
+            <li><code>super update --cpu</code> / <code>--memory</code> によるライブ更新</li>
+          </ul>
+          <p class="linux-note">Linux 専用 — macOS、Windows、FreeBSD では利用不可。</p>
+          <a href="/docs/05-advanced-management/resource-isolation/">リソース分離ドキュメント →</a>
+        </div>
+
+        <div class="paid-callout"><strong>どちらもインストールしなくても、何も壊れません。</strong>無料のコアだけでスタックを端から端まで動かせます。1 つのサブスクリプションで両プラグインをカバーし、90 日間の無料トライアルもあります。</div>
+
+        <div class="paid-actions">
+          <a class="primary" href="/go/pro/" target="_blank" rel="noopener">Super Pro を見る →</a>
+          <a href="/docs/05-advanced-management/" target="_blank" rel="noopener">プラグインドキュメント</a>
+        </div>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section class="flow" id="flow">
+  <div class="wrap">
+    <div class="flow-grid">
+      <div>
+        <h2 class="sec-title">設定ファイルから、動いているスタックへ。</h2>
+        <p class="sec-lead">ライセンス手順も、アクティベーションサーバーもなし。<code>superd</code> をインストールし、プログラムを記述すれば、あとはコアが処理します。</p>
+
+        <div class="steps">
+          <div class="step">
+            <span class="n">01</span>
+            <div><b>スタックを記述</b><span>TOML または JSON でプログラムを定義 — 任意のバイナリ、コマンド、依存関係、ヘルスチェックを含む。</span></div>
+          </div>
+          <div class="step">
+            <span class="n">02</span>
+            <div><b>コマンド 1 つで収束</b><span><code>super apply</code> が実行状態をファイルに合わせます。毎回のデプロイで CI から安全に実行可能。</span></div>
+          </div>
+          <div class="step">
+            <span class="n">03</span>
+            <div><b>監視・照会・自動化</b><span>ダッシュボード、イベント履歴、WebSocket ログ、Prometheus メトリクス — すべて同じバイナリが提供。</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="shell" aria-label="コアコマンドの例">
+        <div class="shell-head">
+          <span class="shell-dots"><i></i><i></i><i></i></span>
+          <span>~/stack</span>
+          <span class="r">コアのみ · キー不要</span>
+        </div>
+<pre><span class="cm"># 1 · スタック定義を適用</span>
+<span class="p">$</span> super apply -f stack.toml
+
+<span class="cm"># 2 · ヘルスとイベント台帳を確認</span>
+<span class="p">$</span> super list
+<span class="p">$</span> super events api-server --limit 5
+
+<span class="cm"># 3 · 同じ操作を HTTP で</span>
+<span class="p">$</span> curl http://127.0.0.1:9002/api/v1/programs
+<span class="p">$</span> curl http://127.0.0.1:9002/metrics
+<span class="cm"># ログは ws://127.0.0.1:9002/ws?id=&lt;program_id&gt; でストリーム</span>
+
+<span class="cm"># 監査ログは常に有効</span>
+<span class="p">$</span> tail -f "$SUPER_ROOT/logs/audit.jsonl"</pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="proof-grid">
+      <div>
+        <h2 class="sec-title">組み込みのセキュリティと可視性は、追加料金ではありません。</h2>
+        <p class="sec-lead">多くのツールが別料金にする制御が、オープンソースバイナリに含まれています。</p>
+        <ul class="proof-points">
+          <li><div><b>Signet OIDC SSO と名前付き API トークン</b><span>アイデンティティプロバイダーでサインイン、または自動化ごとにロールスコープ付きトークンを発行。</span></div></li>
+          <li><div><b>3 ロール RBAC</b><span><code>viewer</code>、<code>operator</code>、<code>admin</code> を API とダッシュボード全体で強制 — viewer も概要ページで安全。</span></div></li>
+          <li><div><b>ハッシュチェーン操作監査</b><span>状態変更リクエストと機密性の高い参照はすべて <code>logs/audit.jsonl</code> に追記。監査アラートはイベント履歴に表示。</span></div></li>
+          <li><div><b>すべてのロールにセキュリティシグナル</b><span>概要ページに 24 時間のアラート概要、管理者は監査へ、その他のロールはイベントへドリルダウン。</span></div></li>
+        </ul>
+      </div>
+
+      <figure class="browser" style="margin:0">
+        <div class="browser-bar">
+          <div class="browser-dots"><i></i><i></i><i></i></div>
+          <span class="browser-url">localhost:9002/settings/audit</span>
+        </div>
+        <img src="/images/super_audit.png" width="3024" height="1654" alt="ハッシュチェーン監査ログの整合性ステータスを表示する Super 操作監査ページ" loading="lazy" decoding="async">
+        <figcaption class="browser-cap">監査ビューは <code>superd</code> が提供します。レコードはハッシュチェーンで保護され、整合性ステータスがページに表示されます。</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<section style="padding-top:0">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2 class="sec-title">デモではなく、実際の運用のために。</h2>
+      <p class="sec-lead">障害時に頼る部分 — すべて MIT ライセンスのバイナリ内に。</p>
+    </div>
+
+    <div class="bento">
+      <article class="b-card">
+        <h3>REST、WebSocket ログ、Prometheus メトリクス</h3>
+        <p>CLI は同じ公開エンドポイントを叩く薄いクライアントです。スクリプトと CI からすべての操作を駆動し、ログをライブでストリーム、<code>/metrics</code> をスクレイプ、有効時は Swagger UI を開けます。</p>
+        <div class="mini-code"><span class="d"># プログラムを作成して起動</span>
+curl -X POST http://127.0.0.1:9002/api/v1/programs \
+  -H <span class="o">"Content-Type: application/json"</span> \
+  -d <span class="o">'{"name":"api-server","command":"./app"}'</span>
+<span class="g">ws://127.0.0.1:9002/ws?id=&lt;program_id&gt;</span>  <span class="d"># ライブログ</span></div>
+      </article>
+
+      <article class="b-card">
+        <h3>起動順、ヘルスゲート、cron 並行制御</h3>
+        <p>上流がヘルスチェックを通過してから依存先が起動。指数バックオフ付きの有界リトライがフラッピングを止めます。Cron ジョブは前回実行がまだ生きている場合に skip、queue、kill を選べ、高負荷でも積み上がりません。</p>
+        <div class="mini-code"><span class="d"># 依存関係 + ヘルスゲート、その後ずらして再起動</span>
+depends_on = [<span class="o">"postgres"</span>, <span class="o">"redis"</span>]
+health_check = { type = <span class="o">"http"</span>, url = <span class="o">"http://127.0.0.1:8080/health"</span> }
+retry_limit = <span class="g">5</span>  <span class="d"># 無限フラッピングを防止</span>
+on_overlap = <span class="o">"skip"</span>  <span class="d"># cron: skip、queue、kill</span></div>
+      </article>
+
+      <article class="b-card">
+        <h3>アトミック OTA と自動ロールバック</h3>
+        <p>設定やバイナリを運任せで出荷しません。<code>reload --wait</code> と <code>restart --wait-healthy</code> はサービスが実際に準備完了してから返ります。</p>
+      </article>
+
+      <article class="b-card">
+        <h3>ログを grep せず履歴を照会</h3>
+        <p>クラッシュ、cron 実行、再起動、復旧は SQLite に保存され、CLI と API で照会可能。ローカルフックは <code>process_fatal</code> などのイベントに反応します。</p>
+      </article>
+    </div>
+  </div>
+</section>
+
+{{ partial "home-c2/contact.html" . }}
+
+<div class="cta-wrap">
+<section class="cta-band">
+    <div class="wrap">
+    <div class="cta-grid">
+      <div class="inner">
+        <h2>動かすのは無料。<br><span class="hl">もっと必要になったときだけ有料。</span></h2>
+        <p>完全なオープンソースコアから始めましょう。イベント通知やリソース分離は、スタックに本当に必要なときだけ追加してください。</p>
+        <div class="cta-actions">
+          <a class="btn btn--brand" href="/docs/01-getting-started/quick-start/">無料で始める</a>
+          <a class="btn btn--quiet" href="/docs/07-editions/feature-matrix/">エディションを比較</a>
+          <a class="btn btn--quiet" href="https://github.com/schiplat/super" target="_blank" rel="noopener">GitHub</a>
+        </div>
+        <div class="cta-fine">
+          <span>MIT コア</span>
+          <span>ライセンスキー不要</span>
+          <span>オプションアドオン：<code>notify</code> と <code>isolation</code></span>
+        </div>
+      </div>
+      <aside class="cta-aside" aria-label="ライセンス概要">
+        <div class="h">無料コア</div>
+        <div class="row"><span>superd、認証、RBAC</span><span class="v free">含まれる</span></div>
+        <div class="row"><span>監査、ダッシュボード、API</span><span class="v free">含まれる</span></div>
+        <div class="h">有料プラグイン</div>
+        <div class="row"><span>notify.so</span><span class="v paid">オプション</span></div>
+        <div class="row"><span>isolation.so</span><span class="v paid">オプション</span></div>
+        <div class="h">コアのライセンスキー</div>
+        <div class="row"><span>不要</span><span class="v">無料</span></div>
+      </aside>
+      </div>
+    </div>
+  </section>
+</div>
+</div>
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "Super",
+  "url": "https://super.docs.sconts.com/ja/",
+  "description": "Super は MIT のオープンソースコアを持つ API ファースト型プロセスマネージャー。プロセス管理、ヘルスチェック、依存関係オーケストレーション、認証、SSO、RBAC、監査ログ、ダッシュボード、OTA デプロイを内蔵し、有料は 2 つの任意プラグインのみ。",
+  "applicationCategory": "DeveloperApplication",
+  "applicationSubCategory": "Process Manager",
+  "operatingSystem": "Linux, macOS, FreeBSD",
+  "inLanguage": "ja",
+  "softwareHelp": "https://super.docs.sconts.com/docs/01-getting-started/quick-start/",
+  "license": "https://opensource.org/license/mit",
+  "isAccessibleForFree": true,
+  "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "USD",
+    "description": "MIT ライセンスのコア。ライセンスキー、シート制限、有効期限はありません。"
+  },
+  "sameAs": [
+    "https://github.com/schiplat/super"
+  ],
+  "publisher": {
+    "@type": "Organization",
+    "name": "Project Super Team",
+    "url": "https://super.docs.sconts.com/"
+  }
+}
+</script>
+
+{{ partial "home-c2/script.html" . }}

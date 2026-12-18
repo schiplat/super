@@ -31,7 +31,7 @@
           {{- with $homeCss -}}<style>{{ . | safeCSS }}</style>{{- end -}}
           <div class="docs-home not-prose{{ if $isC2 }} docs-home--c2{{ else if $full }} docs-home--wide{{ end }}">
             {{- if $isC2 -}}
-              {{ partial "home-c2/en.html" . }}
+              {{ partial (printf "home-c2/%s.html" .Site.Language.Lang) . }}
             {{- else -}}
               {{ .Content }}
             {{- end -}}

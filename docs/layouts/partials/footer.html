@@ -8,9 +8,9 @@
 {{- $poweredBy := (T "poweredBy") | default "Powered by Hextra" -}}
 
 
-{{- /* English C2 landing page ends on the contact section + dark CTA band;
+{{- /* Every C2 landing page ends on the contact section + dark CTA band;
        the light site footer bar is intentionally omitted there. */ -}}
-{{- $hideFooter := and .IsHome (eq .Site.Language.Lang "en") (eq (.Params.homeLayout | default "") "c2") -}}
+{{- $hideFooter := and .IsHome (eq (.Params.homeLayout | default "") "c2") -}}
 {{- if not $hideFooter -}}
 <footer class="hextra-footer hx:bg-gray-100 hx:pb-[env(safe-area-inset-bottom)] hx:dark:bg-neutral-900 hx:print:bg-transparent">
   {{- if $footerSwitchesVisible -}}

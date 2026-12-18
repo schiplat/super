@@ -1,0 +1,103 @@
+<script>
+(() => {
+  const term = document.querySelector('.terminal');
+  if (!term) return;
+  const pre = term.querySelector('pre');
+  const replay = term.querySelector('.term-replay');
+  if (!pre || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+  const script = Array.from(pre.children).map(row => ({
+    kind: row.querySelector('.cmd') ? 'cmd' : 'out',
+    cls: row.className,
+    html: row.innerHTML
+  }));
+  replay.hidden = false;
+
+  const LOOP_DELAY = 10000;
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const cursor = document.createElement('span');
+  cursor.className = 'cursor';
+  cursor.setAttribute('aria-hidden', 'true');
+  let running = false, started = false, loopTimer = 0;
+
+  async function run() {
+    if (running) return;
+    running = true;
+    clearTimeout(loopTimer);
+    pre.textContent = '';
+    pre.scrollTop = 0;
+
+    for (const item of script) {
+      const row = document.createElement('span');
+      row.className = item.cls;
+
+      if (item.kind === 'cmd') {
+        const tmp = document.createElement('div');
+        tmp.innerHTML = item.html;
+        const prompt = (tmp.querySelector('.p') || {}).textContent || '$';
+        const command = (tmp.querySelector('.cmd') || {}).textContent || '';
+
+        const p = document.createElement('span');
+        p.className = 'p';
+        p.textContent = prompt;
+        const c = document.createElement('span');
+        c.className = 'cmd';
+        row.append(p, document.createTextNode(' '), c, cursor);
+        pre.appendChild(row);
+        pre.scrollTop = pre.scrollHeight;
+
+        for (const ch of command) {
+          c.textContent += ch;
+          pre.scrollTop = pre.scrollHeight;
+          await wait(16 + Math.random() * 22);
+        }
+        await wait(300);
+        cursor.remove();
+      } else {
+        row.innerHTML = item.html;
+        row.className = item.cls + ' reveal';
+        pre.appendChild(row);
+        pre.scrollTop = pre.scrollHeight;
+        await wait(90);
+      }
+    }
+
+    pre.scrollTop = pre.scrollHeight;
+    running = false;
+    scheduleNext();
+  }
+
+  function scheduleNext() {
+    clearTimeout(loopTimer);
+    loopTimer = setTimeout(() => {
+      if (document.hidden) { scheduleNext(); return; }
+      run();
+    }, LOOP_DELAY);
+  }
+
+  function start() {
+    if (started) return;
+    started = true;
+    setTimeout(run, 260);
+  }
+
+  if ('IntersectionObserver' in window) {
+    const io = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) {
+        io.disconnect();
+        start();
+      }
+    }, { threshold: .35 });
+    io.observe(term);
+  } else {
+    start();
+  }
+
+  replay.addEventListener('click', () => {
+    if (running) return;
+    started = true;
+    clearTimeout(loopTimer);
+    run();
+  });
+})();
+</script>
