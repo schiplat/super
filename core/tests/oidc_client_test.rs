@@ -278,7 +278,7 @@ async fn symmetric_algorithms_are_rejected() {
     mount_jwks(&server, "k1").await;
 
     let header = Header::new(Algorithm::HS256);
-    let key = EncodingKey::from_secret(b"client-secret");
+    let key = EncodingKey::from_secret(b"client-secret").unwrap();
     let token = jsonwebtoken::encode(&header, &claims(&issuer, "super", "nonce-1"), &key).unwrap();
 
     let client = OidcClient::new(config(&issuer), "client-secret", None).unwrap();

@@ -38,8 +38,10 @@ clap_complete = "4.5"
 tracing = "0.1"
 tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
-# JWT verification (OIDC ID tokens)
-jsonwebtoken = "12"
+# JWT verification (OIDC ID tokens). 12.x has no default crypto backend; pick
+# rust_crypto (pure-Rust RustCrypto, matching the existing dalek/p256 stack)
+# over aws_lc_rs to keep FreeBSD/Docker release builds toolchain-free.
+jsonwebtoken = { version = "12", default-features = false, features = ["use_pem", "rust_crypto"] }
 # Web & HTTP
 axum = { version = "0.8.1", features = ["ws", "macros"] }
 tower-http = { version = "0.7.1", features = ["cors", "fs", "trace"] }
