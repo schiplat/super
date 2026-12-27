@@ -202,7 +202,7 @@ fn pm2_ecosystem(
                autorestart: true,\n\
                max_restarts: 10000,\n\
                min_uptime: 0,\n\
-               out_file: 'logs/bench-{i}.out',\n\
+               out_file: '/dev/null',\n\
                error_file: 'logs/bench-{i}.err',\n\
                merge_logs: false\n\
              }}"
