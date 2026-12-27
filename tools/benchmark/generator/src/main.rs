@@ -200,7 +200,7 @@ fn pm2_ecosystem(
                args: '--mode {mode}{extra}',\n\
                instances: 1,\n\
                autorestart: true,\n\
-               max_restarts: 3,\n\
+               max_restarts: 10000,\n\
                min_uptime: 0,\n\
                out_file: 'logs/bench-{i}.out',\n\
                error_file: 'logs/bench-{i}.err',\n\
