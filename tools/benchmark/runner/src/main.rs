@@ -578,19 +578,21 @@ fn sweep_payloads() {
 /// Copy a pre-installed pm2-logrotate module from SUPER_BENCH_PM2_MODULE_HOME
 /// (a PM2_HOME prepared once per host) into this instance's home. Returns true
 /// when the template was used, so the runner can skip the network install.
+/// pm2 v7 keeps modules under `modules/`, older releases under `module/`.
 fn copy_logrotate_module(home: &Path) -> bool {
     let Some(src) = std::env::var_os("SUPER_BENCH_PM2_MODULE_HOME").map(PathBuf::from) else {
         return false;
     };
-    if !src.join("module").is_dir() {
+    let Some(src_dir) = ["module", "modules"]
+        .iter()
+        .map(|d| src.join(d))
+        .find(|p| p.is_dir())
+    else {
         return false;
-    }
+    };
+    let dst_dir = home.join(src_dir.file_name().unwrap_or_default());
     let ok = Command::new("cp")
-        .args([
-            "-a",
-            &src.join("module").to_string_lossy(),
-            &home.join("module").to_string_lossy(),
-        ])
+        .args(["-a", &src_dir.to_string_lossy(), &dst_dir.to_string_lossy()])
         .status()
         .map(|s| s.success())
         .unwrap_or(false);
