@@ -49,6 +49,13 @@ else
 fi
 export SUPER_BENCH_GATE_RECORD="$RESULTS/switch_gate.jsonl"
 
+# super-pro arm needs the full licensed-bench env (auth secret + license key
+# + plugins dir); without it the arm would either crash on `set -u` or run
+# unlicensed and produce misleading numbers. Skip it with a log line.
+pro_arm_ready() {
+  [[ -n "${SUPER_BENCH_AUTH_SECRET:-}" && -n "${SUPER_BENCH_LICENSE_KEY:-}${SUPER_BENCH_LICENSE_FILE:-}" ]]
+}
+
 dur() {
   # name -> seconds
   case "$PHASE:$1" in
@@ -145,6 +152,10 @@ abort_round() {
 
 run_arm_scenario() {
   local round="$1" scenario="$2" arm="$3" duration="$4" count="$5" mode="$6" cgroup_bytes="$7"
+  if [[ "$arm" == "super-pro" ]] && ! pro_arm_ready; then
+    log "scenario=$scenario arm=super-pro skipped (SUPER_BENCH license env unset)"
+    return 0
+  fi
   local gen_dir="$RESULTS/run_${round}/${scenario}/generated"
   local work="$RESULTS/run_${round}/${scenario}/work/${arm}"
   local data="$RESULTS/run_${round}/${scenario}/data"
@@ -193,6 +204,10 @@ SCENARIOS=(RES-1 RES-2 STB-1 STB-2 STB-3 STB-4)
 # RES-1 scalability gradient, executed before the main rounds.
 run_res1_gradient() {
   local arm="$1" n total ms
+  if [[ "$arm" == "super-pro" ]] && ! pro_arm_ready; then
+    log "gradient arm=super-pro skipped (SUPER_BENCH license env unset)"
+    return 0
+  fi
   total=$(awk -F, '{print NF}' <<<"$RES1_GRADIENT")
   local i=0
   for n in ${RES1_GRADIENT//,/ }; do
@@ -289,6 +304,10 @@ for round in $(seq 1 "$ROUNDS"); do
     rm -rf "$work"
     cp -a "$RESULTS/run_${round}/MGT/generated/${arm}" "$work"
     extra=()
+    if [[ "$arm" == "super-pro" && ! pro_arm_ready ]]; then
+      log "MGT arm=super-pro skipped (SUPER_BENCH license env unset)"
+      continue
+    fi
     if [[ "$arm" == "super-pro" ]]; then extra+=(--auth-token "${SUPER_BENCH_AUTH_SECRET}"); fi
     if [[ -n "${SUPERD_BIN}" && "$arm" == super-* ]]; then extra+=(--superd "$SUPERD_BIN"); fi
     "$RUNNER" --target "$arm" --instance-dir "$work" --duration 25 --expected-n "$N_IDLE" \
