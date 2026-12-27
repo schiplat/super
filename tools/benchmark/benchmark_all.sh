@@ -203,6 +203,7 @@ run_res1_gradient() {
     mkdir -p "$gen_dir" "$work" "$data"
     "$GENERATOR" --count "$n" --mode idle --payload-path "$PAYLOAD" \
       --output-dir "$gen_dir" --cap-mb "$CAP_MB"
+    rm -rf "$work"
     cp -a "$gen_dir/$arm" "$work"
     local extra=()
     if [[ "$arm" == "super-pro" ]]; then
