@@ -168,8 +168,10 @@ fn supervisor_conf(
              startsecs=0\n\
              stdout_logfile=logs/bench-{i}.out\n\
              stderr_logfile=logs/bench-{i}.err\n\
-             stdout_logfile_maxbytes=0\n\
-             stderr_logfile_maxbytes=0\n\
+             stdout_logfile_maxbytes=20MB\n\
+             stderr_logfile_maxbytes=20MB\n\
+             stdout_logfile_backups=1\n\
+             stderr_logfile_backups=1\n\
              directory=.\n\n"
         ));
     }
