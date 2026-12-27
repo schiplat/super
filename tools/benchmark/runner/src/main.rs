@@ -333,19 +333,27 @@ fn start_target(args: &Args) -> anyhow::Result<Handle> {
                 .output();
             // pm2 has no built-in log rotation; without pm2-logrotate a 30s
             // log-throughput burst writes ~600MB per app and fills small hosts.
-            // Best effort: a failed install only drops the rotation guarantee.
-            let _ = Command::new("pm2")
-                .env("PM2_HOME", &home)
-                .args(["install", "pm2-logrotate"])
-                .status();
-            let _ = Command::new("pm2")
-                .env("PM2_HOME", &home)
-                .args(["set", "pm2-logrotate:max_size", "20MB"])
-                .status();
-            let _ = Command::new("pm2")
-                .env("PM2_HOME", &home)
-                .args(["set", "pm2-logrotate:retain", "1"])
-                .status();
+            // Prefer an offline template (SUPER_BENCH_PM2_MODULE_HOME: a
+            // PM2_HOME with the module pre-installed and configured) and fall
+            // back to a best-effort in-place install (needs npm reachability).
+            if !copy_logrotate_module(&home) {
+                let _ = Command::new("pm2")
+                    .env("PM2_HOME", &home)
+                    .args(["install", "pm2-logrotate"])
+                    .status();
+                let _ = Command::new("pm2")
+                    .env("PM2_HOME", &home)
+                    .args(["set", "pm2-logrotate:max_size", "20MB"])
+                    .status();
+                let _ = Command::new("pm2")
+                    .env("PM2_HOME", &home)
+                    .args(["set", "pm2-logrotate:retain", "1"])
+                    .status();
+                let _ = Command::new("pm2")
+                    .env("PM2_HOME", &home)
+                    .args(["set", "pm2-logrotate:workerInterval", "5"])
+                    .status();
+            }
             Command::new("pm2")
                 .env("PM2_HOME", &home)
                 .arg("start")
@@ -565,6 +573,38 @@ fn sweep_payloads() {
     let _ = Command::new("pkill")
         .args(["-f", "target/release/payloads"])
         .status();
+}
+
+/// Copy a pre-installed pm2-logrotate module from SUPER_BENCH_PM2_MODULE_HOME
+/// (a PM2_HOME prepared once per host) into this instance's home. Returns true
+/// when the template was used, so the runner can skip the network install.
+fn copy_logrotate_module(home: &Path) -> bool {
+    let Some(src) = std::env::var_os("SUPER_BENCH_PM2_MODULE_HOME").map(PathBuf::from) else {
+        return false;
+    };
+    if !src.join("module").is_dir() {
+        return false;
+    }
+    let ok = Command::new("cp")
+        .args([
+            "-a",
+            &src.join("module").to_string_lossy(),
+            &home.join("module").to_string_lossy(),
+        ])
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if !ok {
+        return false;
+    }
+    let _ = Command::new("cp")
+        .args([
+            "-a",
+            &src.join("module_conf.json").to_string_lossy(),
+            &home.join("module_conf.json").to_string_lossy(),
+        ])
+        .status();
+    true
 }
 
 #[cfg(test)]
