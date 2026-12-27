@@ -331,6 +331,21 @@ fn start_target(args: &Args) -> anyhow::Result<Handle> {
                 .env("PM2_HOME", &home)
                 .arg("kill")
                 .output();
+            // pm2 has no built-in log rotation; without pm2-logrotate a 30s
+            // log-throughput burst writes ~600MB per app and fills small hosts.
+            // Best effort: a failed install only drops the rotation guarantee.
+            let _ = Command::new("pm2")
+                .env("PM2_HOME", &home)
+                .args(["install", "pm2-logrotate"])
+                .status();
+            let _ = Command::new("pm2")
+                .env("PM2_HOME", &home)
+                .args(["set", "pm2-logrotate:max_size", "20MB"])
+                .status();
+            let _ = Command::new("pm2")
+                .env("PM2_HOME", &home)
+                .args(["set", "pm2-logrotate:retain", "1"])
+                .status();
             Command::new("pm2")
                 .env("PM2_HOME", &home)
                 .arg("start")
