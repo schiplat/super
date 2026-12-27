@@ -304,7 +304,10 @@ for round in $(seq 1 "$ROUNDS"); do
     rm -rf "$work"
     cp -a "$RESULTS/run_${round}/MGT/generated/${arm}" "$work"
     extra=()
-    if [[ "$arm" == "super-pro" && ! pro_arm_ready ]]; then
+    # NOTE: the pro_arm_ready check must stay OUTSIDE [[ ]] — inside [[ ]],
+    # the function name is a literal string, so `! pro_arm_ready` is always
+    # false and the guard never fires.
+    if [[ "$arm" == "super-pro" ]] && ! pro_arm_ready; then
       log "MGT arm=super-pro skipped (SUPER_BENCH license env unset)"
       continue
     fi
