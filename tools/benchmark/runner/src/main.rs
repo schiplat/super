@@ -282,6 +282,7 @@ fn copy_plugins(src: &Path, dst: &Path) -> anyhow::Result<()> {
 }
 
 fn start_target(args: &Args) -> anyhow::Result<Handle> {
+    sweep_payloads();
     match args.target {
         Target::SuperOss | Target::SuperPro => {
             let superd = args
@@ -489,16 +490,24 @@ fn collect_restarts(args: &Args) -> anyhow::Result<()> {
 fn stop_target(args: &Args, handle: &mut Handle) {
     match args.target {
         Target::SuperOss | Target::SuperPro => {
-            if let Some(mut c) = handle.child.take() {
-                let _ = c.kill();
-                let _ = c.wait();
-            }
+            // Graceful first: SIGKILL here orphans every managed child, and an
+            // idle payload never writes stdout so it lingers forever. TERM lets
+            // superd shut its children down before we fall back to KILL.
             for p in &handle.daemon_pids {
                 let _ = Command::new("kill")
                     .args(["-TERM", &p.to_string()])
                     .status();
             }
-            thread::sleep(Duration::from_millis(500));
+            let deadline = Instant::now() + Duration::from_secs(8);
+            while Instant::now() < deadline {
+                if handle.daemon_pids.iter().all(|p| !Path::new(&format!("/proc/{p}")).exists()) {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(500));
+            }
+            if let Some(mut c) = handle.child.take() {
+                let _ = c.wait();
+            }
             for p in &handle.daemon_pids {
                 let _ = Command::new("kill")
                     .args(["-KILL", &p.to_string()])
@@ -525,12 +534,22 @@ fn stop_target(args: &Args, handle: &mut Handle) {
                 .status();
         }
     }
+    sweep_payloads();
     thread::sleep(Duration::from_millis(400));
 }
 
 fn leftovers(pids: &[u32]) -> bool {
     pids.iter()
         .any(|p| Path::new(&format!("/proc/{p}")).exists())
+}
+
+/// Any bench payload that outlived its daemon (hard kill, crash, an external
+/// `pm2 kill` missing the private PM2_HOME) lingers forever in idle mode and
+/// pollutes every later arm's baselines — sweep survivors after each run.
+fn sweep_payloads() {
+    let _ = Command::new("pkill")
+        .args(["-f", "target/release/payloads"])
+        .status();
 }
 
 #[cfg(test)]
