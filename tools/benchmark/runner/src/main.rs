@@ -622,8 +622,12 @@ fn copy_logrotate_module(home: &Path) -> bool {
         return false;
     };
     let dst_dir = home.join(src_dir.file_name().unwrap_or_default());
+    // pm2's scaffolding creates $PM2_HOME/modules before we get here, so copy
+    // the CONTENTS (`src/.`) — a plain `cp -a src dst` would nest the whole
+    // dir (modules/modules/pm2-logrotate) and pm2 would find no module.
+    let _ = Command::new("mkdir").args(["-p", &dst_dir.to_string_lossy()]).status();
     let ok = Command::new("cp")
-        .args(["-a", &src_dir.to_string_lossy(), &dst_dir.to_string_lossy()])
+        .args(["-a", &format!("{}/.", src_dir.display()), &dst_dir.to_string_lossy()])
         .status()
         .map(|s| s.success())
         .unwrap_or(false);
