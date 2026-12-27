@@ -354,14 +354,32 @@ fn start_target(args: &Args) -> anyhow::Result<Handle> {
                     .args(["set", "pm2-logrotate:workerInterval", "5"])
                     .status();
             }
-            Command::new("pm2")
-                .env("PM2_HOME", &home)
-                .arg("start")
-                .arg(&eco)
-                .current_dir(&args.instance_dir)
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status()?;
+            // `pm2 start` races its own daemon spawn: the CLI occasionally
+            // exits before the RPC handshake completes, leaving a childless
+            // God and zero apps (silent with nulled output). Start with output
+            // captured, then verify the app count via `pm2 jlist` and retry.
+            let start_log = args.instance_dir.join("pm2-start.log");
+            for attempt in 1..=3 {
+                let ok = fs::File::create(&start_log)
+                    .and_then(|f| {
+                        Command::new("pm2")
+                            .env("PM2_HOME", &home)
+                            .arg("start")
+                            .arg(&eco)
+                            .current_dir(&args.instance_dir)
+                            .stdout(Stdio::from(f.try_clone()?))
+                            .stderr(Stdio::from(f))
+                            .status()
+                    })
+                    .map(|s| s.success())
+                    .unwrap_or(false);
+                let online = pm2_online_count(&home);
+                if ok && online > 0 {
+                    break;
+                }
+                eprintln!("pm2 start attempt {attempt} failed (ok={ok}, online={online}); retrying");
+                thread::sleep(Duration::from_secs(2));
+            }
             thread::sleep(Duration::from_secs(3));
             let mut pids = Vec::new();
             let pidfile = home.join("pm2.pid");
@@ -573,6 +591,19 @@ fn sweep_payloads() {
     let _ = Command::new("pkill")
         .args(["-f", "target/release/payloads"])
         .status();
+}
+
+/// Number of apps pm2 reports as running in this PM2_HOME (best effort).
+fn pm2_online_count(home: &Path) -> usize {
+    Command::new("pm2")
+        .env("PM2_HOME", home)
+        .args(["jlist"])
+        .output()
+        .ok()
+        .and_then(|out| serde_json::from_str::<serde_json::Value>(&String::from_utf8_lossy(&out.stdout)).ok())
+        .and_then(|v| v.as_array().cloned())
+        .map(|apps| apps.len())
+        .unwrap_or(0)
 }
 
 /// Copy a pre-installed pm2-logrotate module from SUPER_BENCH_PM2_MODULE_HOME
