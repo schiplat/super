@@ -15,4 +15,11 @@ ignore = [
     "RUSTSEC-2026-0367", # SUID/SGID preservation in zip::ZipArchive::extract
     "RUSTSEC-2026-0368", # symlink escape in zip::ZipArchive::extract
     "RUSTSEC-2026-0369", # permissions through symlinks in zip extract
+    # chrono 0.4.46 is flagged unmaintained (RUSTSEC-2026-0543), no fixed
+    # upgrade exists. Migrating to `time` means reworking DateTime<Utc>
+    # serialization across ~20 files — REST API payloads and utoipa schemas
+    # emit chrono's RFC 3339 format, so it is a breaking API change (major
+    # version only, per README's API-stability contract). Accepted until the
+    # next major version window; tracked in issue #66.
+    "RUSTSEC-2026-0543", # chrono unmaintained — accepted, migrate with next major
 ]
