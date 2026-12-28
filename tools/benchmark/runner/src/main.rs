@@ -267,14 +267,15 @@ fn copy_plugins(src: &Path, dst: &Path) -> anyhow::Result<()> {
         let ent = ent?;
         let name = ent.file_name();
         let n = name.to_string_lossy();
-        if n.starts_with("security.") || n.starts_with("isolation.") {
+        // 1.10 consolidated the commercial set to notify + isolation.
+        if n.starts_with("notify.") || n.starts_with("isolation.") {
             fs::copy(ent.path(), dst.join(&name))?;
             copied += 1;
         }
     }
     if copied < 2 {
         anyhow::bail!(
-            "expected security.* and isolation.* plugins in {} (found {copied})",
+            "expected notify.* and isolation.* plugins in {} (found {copied})",
             src.display()
         );
     }
