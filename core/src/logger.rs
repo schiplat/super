@@ -142,34 +142,99 @@ pub fn spawn_log_consumer(
         let mut stdout_handle = tokio::io::stdout();
         let prefix = format!("[{}:{}] ", config.program_name, source.as_str());
 
-        // Internal macro: unified line output (shared logic)
-        macro_rules! emit_line {
-            ($line_str:expr) => {
-                // Timestamp prefix, captured at consume time. `None` keeps raw lines.
-                let ts = match config.timestamp {
-                    LogTimestamp::Local => {
-                        Some(Local::now().format("%Y-%m-%d %H:%M:%S").to_string())
-                    }
-                    LogTimestamp::Utc => Some(Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string()),
-                    LogTimestamp::None => None,
-                };
-                // A. Stdout driver
-                if config.driver == LogDriver::Stdout {
-                    let output = match &ts {
-                        Some(ts) => format!("[{ts}] {prefix}{line}\n", line = $line_str),
-                        None => format!("{prefix}{line}\n", line = $line_str),
-                    };
-                    let _ = stdout_handle.write_all(output.as_bytes()).await;
-                }
-                // B. File driver (with rotation)
-                else if let Some(file) = &mut file_opt {
-                    let line_with_newline = match &ts {
-                        Some(ts) => format!("[{ts}] {line}\n", line = $line_str),
-                        None => format!("{line}\n", line = $line_str),
-                    };
-                    let bytes_len = line_with_newline.len() as u64;
+        // Batched output state: lines accumulate into `write_buf` and go out
+        // in one write per chunk. A per-line tokio write crosses into the
+        // blocking pool every call and throttles flood drains to ~6k lines/s
+        // (measured in the RES-2 benchmark); one batched write restores it.
+        let mut write_buf = String::new();
 
-                    if current_size + bytes_len > config.max_size {
+        // Internal macro: unified line output (shared logic). Appends to the
+        // batch buffer and broadcasts; the actual write happens once per chunk.
+        macro_rules! emit_line {
+            ($line_str:expr, $chunk_ts:expr) => {
+                let line_str: &str = &$line_str;
+                // Timestamp prefix, captured at consume time. `None` keeps raw
+                // lines. The rendered stamp has second precision anyway, so
+                // the clock is read once per chunk and shared by its lines.
+                match &$chunk_ts {
+                    Some(ts) => {
+                        write_buf.push_str(&format!("[{ts}] {prefix}{line_str}\n"));
+                    }
+                    None => {
+                        write_buf.push_str(&format!("{prefix}{line_str}\n"));
+                    }
+                }
+
+                // Lazy WebSocket broadcast
+                if tx.receiver_count() > 0 {
+                    let msg = WsMessage::Log {
+                        id,
+                        source: source.as_str().to_string(),
+                        line: $line_str,
+                    };
+                    let _ = tx.send(msg);
+                }
+            };
+        }
+
+        // Core bounded read loop
+        loop {
+            // One clock read per chunk: the rendered timestamp carries second
+            // precision only, so every line in this chunk shares one stamp.
+            let chunk_ts = match config.timestamp {
+                LogTimestamp::None => None,
+                LogTimestamp::Utc => Some(Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string()),
+                LogTimestamp::Local => Some(Local::now().format("%Y-%m-%d %H:%M:%S").to_string()),
+            };
+
+            // Fixed-length reads; never unbounded memory growth
+            let n = match stream.read(&mut chunk).await {
+                Ok(n) if n > 0 => n,
+                _ => {
+                    // EOF or disconnect: flush remaining partial line
+                    if !line_buf.is_empty() {
+                        let final_line = String::from_utf8_lossy(&line_buf).into_owned();
+                        emit_line!(final_line, chunk_ts);
+                    }
+                    break;
+                }
+            };
+
+            let mut start = 0;
+            for i in 0..n {
+                if chunk[i] == b'\n' {
+                    line_buf.extend_from_slice(&chunk[start..i]);
+                    // Strip trailing \r (CRLF compatibility)
+                    if line_buf.last() == Some(&b'\r') {
+                        line_buf.pop();
+                    }
+
+                    let final_line = String::from_utf8_lossy(&line_buf).into_owned();
+                    emit_line!(final_line, chunk_ts);
+
+                    line_buf.clear();
+                    start = i + 1;
+                } else if line_buf.len() + (i - start) >= config.max_line_bytes {
+                    // OOM guard: at max length, flush without waiting for newline
+                    line_buf.extend_from_slice(&chunk[start..=i]);
+                    let mut final_line = String::from_utf8_lossy(&line_buf).into_owned();
+                    final_line.push_str("...[TRUNCATED]");
+
+                    emit_line!(final_line, chunk_ts);
+
+                    line_buf.clear();
+                    start = i + 1;
+                }
+            }
+
+            // One batched write per chunk. The buffer is bounded by a single
+            // 8 KiB read's worth of lines; the rotation check moves here and
+            // runs against the batch size.
+            if !write_buf.is_empty() {
+                if config.driver == LogDriver::Stdout {
+                    let _ = stdout_handle.write_all(write_buf.as_bytes()).await;
+                } else if let Some(file) = &mut file_opt {
+                    if current_size + write_buf.len() as u64 > config.max_size {
                         let _ = file.flush().await;
                         if let Err(e) = rotate_logs(&rotate_dir, &rotate_name, config.backups).await
                         {
@@ -197,73 +262,29 @@ pub fn spawn_log_consumer(
                         }
                     }
 
-                    if let Err(e) = file.write_all(line_with_newline.as_bytes()).await {
+                    if let Err(e) = file.write_all(write_buf.as_bytes()).await {
                         tracing::error!("Failed to write log for {}: {}", id, e);
                     } else {
-                        current_size += bytes_len;
+                        current_size += write_buf.len() as u64;
                     }
                 }
-
-                // C. Lazy WebSocket broadcast
-                if tx.receiver_count() > 0 {
-                    let msg = WsMessage::Log {
-                        id,
-                        source: source.as_str().to_string(),
-                        line: $line_str,
-                    };
-                    let _ = tx.send(msg);
-                }
-            };
-        }
-
-        // Core bounded read loop
-        loop {
-            // Fixed-length reads; never unbounded memory growth
-            let n = match stream.read(&mut chunk).await {
-                Ok(n) if n > 0 => n,
-                _ => {
-                    // EOF or disconnect: flush remaining partial line
-                    if !line_buf.is_empty() {
-                        let final_line = String::from_utf8_lossy(&line_buf).into_owned();
-                        emit_line!(final_line);
-                    }
-                    break;
-                }
-            };
-
-            let mut start = 0;
-            for i in 0..n {
-                if chunk[i] == b'\n' {
-                    line_buf.extend_from_slice(&chunk[start..i]);
-                    // Strip trailing \r (CRLF compatibility)
-                    if line_buf.last() == Some(&b'\r') {
-                        line_buf.pop();
-                    }
-
-                    let final_line = String::from_utf8_lossy(&line_buf).into_owned();
-                    emit_line!(final_line);
-
-                    line_buf.clear();
-                    start = i + 1;
-                } else if line_buf.len() + (i - start) >= config.max_line_bytes {
-                    // OOM guard: at max length, flush without waiting for newline
-                    line_buf.extend_from_slice(&chunk[start..=i]);
-                    let mut final_line = String::from_utf8_lossy(&line_buf).into_owned();
-                    final_line.push_str("...[TRUNCATED]");
-
-                    emit_line!(final_line);
-
-                    line_buf.clear();
-                    start = i + 1;
-                }
+                write_buf.clear();
             }
+
             // Buffer incomplete line tail for next iteration
             if start < n {
                 line_buf.extend_from_slice(&chunk[start..n]);
             }
         }
 
-        // Final flush
+        // Final flush: drain the batch buffer (EOF tail line), then the file
+        if !write_buf.is_empty() {
+            if config.driver == LogDriver::Stdout {
+                let _ = stdout_handle.write_all(write_buf.as_bytes()).await;
+            } else if let Some(file) = &mut file_opt {
+                let _ = file.write_all(write_buf.as_bytes()).await;
+            }
+        }
         if let Some(mut f) = file_opt {
             let _ = f.flush().await;
         }
