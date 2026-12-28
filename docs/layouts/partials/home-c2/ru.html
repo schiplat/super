@@ -223,6 +223,20 @@ on_overlap = <span class="o">"skip"</span>  <span class="d"># cron: skip, queue,
     </div>
   </div>
 </section>
+<section class="numbers">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2 class="sec-title">Цифры, а не прилагательные.</h2>
+      <p class="sec-lead">Прогоны одинаковой нагрузки против supervisord и pm2 — набор тестов открыт, запустите его на своём железе. <a href="/docs/04-production-scenarios/benchmarks/">Методика и полные данные</a>.</p>
+    </div>
+    <div class="stats">
+      <div class="stat"><b>~20 МБ</b><span>RSS демона — стабильно от 50 до 500 управляемых процессов</span></div>
+      <div class="stat"><b>4,2 мс</b><span>запрос статуса p50 — у других инструментов 106–113 мс</span></div>
+      <div class="stat"><b>814 тыс./с</b><span>строк лога на дочерний процесс под нагрузкой</span></div>
+      <div class="stat"><b>0</b><span>открытых портов у свежего экземпляра</span></div>
+    </div>
+  </div>
+</section>
 
 {{ partial "home-c2/contact.html" . }}
 

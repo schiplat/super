@@ -223,6 +223,20 @@ on_overlap = <span class="o">"skip"</span>  <span class="d"># cron：skip、queu
     </div>
   </div>
 </section>
+<section class="numbers">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2 class="sec-title">用数字说话，不用形容词。</h2>
+      <p class="sec-lead">与 supervisord、pm2 同负载实测——测试套件开源，欢迎在自己的硬件上复跑。<a href="/docs/04-production-scenarios/benchmarks/">方法学与完整数据</a>。</p>
+    </div>
+    <div class="stats">
+      <div class="stat"><b>~20 MB</b><span>守护进程 RSS，从 50 到 500 个受管进程基本持平</span></div>
+      <div class="stat"><b>4.2 ms</b><span>状态查询 p50（对照组实测：106–113 ms）</span></div>
+      <div class="stat"><b>81.4万/秒</b><span>日志洪泛下单子进程的排空速度</span></div>
+      <div class="stat"><b>0</b><span>全新实例的监听端口数</span></div>
+    </div>
+  </div>
+</section>
 
 {{ partial "home-c2/contact.html" . }}
 

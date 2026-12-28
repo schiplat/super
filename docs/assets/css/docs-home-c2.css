@@ -371,3 +371,11 @@ html:has(.home-c2) .hextra-max-navbar-width{max-width:var(--c2-shell-maxw);paddi
 :lang(ja) .home-c2 .cta-band h2{letter-spacing:0}
 :lang(zh) .home-c2 .cta-band h2,
 :lang(ja) .home-c2 .cta-band h2{line-height:1.28}
+
+/* Measured-numbers strip (benchmarks funnel) */
+.home-c2 .numbers .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:18px;margin-top:4px}
+.home-c2 .numbers .stat{border-radius:var(--radius);background:var(--surface);padding:22px 24px;display:flex;flex-direction:column;gap:6px;box-shadow:0 1px 2px rgba(31,22,18,.06),0 10px 26px -20px rgba(31,22,18,.24)}
+.home-c2 .numbers .stat b{font-size:clamp(1.7rem,2.4vw,2.1rem);font-weight:700;letter-spacing:-.02em;color:var(--brand-dark)}
+.home-c2 .numbers .stat span{font-size:.86rem;color:var(--muted);line-height:1.5}
+@media(max-width:980px){.home-c2 .numbers .stats{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:560px){.home-c2 .numbers .stats{grid-template-columns:1fr}}

@@ -1,7 +1,7 @@
 # Super Benchmark Suite
 
 Same-workload comparison of **super-oss**, **super-pro** (licensed plugins), **supervisord**, and **pm2** — four arms on **four like-for-like hosts, one arm per host, 3 rounds each**.
-Methodology: [`BENCHMARK_PLAN.md`](./BENCHMARK_PLAN.md) **v6**. Ordinary Lab hosts (~**4–8 GiB**). Public docs do **not** quote a fixed RSS range.
+Methodology: [`BENCHMARK_PLAN.md`](./BENCHMARK_PLAN.md) **v6.1**. Ordinary Lab hosts (~**4–8 GiB**). Public marketing copy does not quote hardware-specific RSS promises; the [Benchmarks measurement page](../../docs/content/docs/04-production-scenarios/benchmarks/) quotes host-disclosed medians with full methodology.
 
 ## What we are proving
 

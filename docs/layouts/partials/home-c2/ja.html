@@ -223,6 +223,20 @@ on_overlap = <span class="o">"skip"</span>  <span class="d"># cron: skip、queue
     </div>
   </div>
 </section>
+<section class="numbers">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2 class="sec-title">形容詞ではなく、数字で。</h2>
+      <p class="sec-lead">supervisord と pm2 に同一ワークロードで実測——スイートはオープンです。お手持ちのハードウェアでも再実行できます。<a href="/docs/04-production-scenarios/benchmarks/">手法と全データ</a>。</p>
+    </div>
+    <div class="stats">
+      <div class="stat"><b>約20 MB</b><span>デーモンRSS — 50から500プロセスまでほぼ一定</span></div>
+      <div class="stat"><b>4.2 ms</b><span>ステータス照会 p50（比較対象の実測：106–113 ms）</span></div>
+      <div class="stat"><b>81.4万/秒</b><span>フラッド時の1プロセスあたりログ排出速度</span></div>
+      <div class="stat"><b>0</b><span>初期状態で開かれているリスニングポート</span></div>
+    </div>
+  </div>
+</section>
 
 {{ partial "home-c2/contact.html" . }}
 

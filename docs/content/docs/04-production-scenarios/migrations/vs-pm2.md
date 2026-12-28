@@ -114,4 +114,4 @@ The fastest path is `super export` (after adding one app with `super add`) to ge
 * **Stick with PM2** if you run a Node.js stack and want **cluster mode** for zero-downtime Node reloads.
 * **Look at Super** if you manage mixed binaries (Go, Rust, Python, Java, or a combination) and want a native control plane, built-in log rotation, fork-style multi-process workers (`numprocs`), and — with a subscription on Linux — optional cgroup limits.
 
-Do not cite a fixed “saves N MB per instance” figure from this page. Measure on your hardware, or wait for a published benchmark snapshot with versions and methodology.
+Do not cite a fixed “saves N MB per instance” figure from this page. A dated, same-workload measurement (footprint, control-plane latency, log drain, stability) with versions and methodology now lives in the [Benchmarks](/docs/04-production-scenarios/benchmarks/) page — and the suite is open, so measure on your own hardware.

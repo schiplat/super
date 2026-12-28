@@ -17,14 +17,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed
+## [1.10.2] - 2026-12-28
 
+### Performance
+
+- **Batched, zero-copy child-log pipeline.** The per-program log consumer previously issued one tokio async write and one chrono timestamp formatting per line, throttling flood drains to ~6k lines/s per child. It now accumulates lines per 8 KiB read and issues one write per chunk (rotation checked at flush time), reads the clock once per chunk, and borrows lines on the valid-UTF-8 path. Under a 30-second, ten-process flood the per-child drain measures **~814k lines/s** (from ~6k — roughly 136×), on par with a raw-file writer while still timestamping every line, streaming to WebSocket subscribers, and rotating. A reference-implementation test (`logs_test.rs`) replays the original per-line semantics — valid/multi-byte UTF-8, CRLF, empty lines, invalid bytes, truncation, EOF tails — and asserts byte-for-byte output equality. ([1f89c21](https://github.com/schiplat/super/commit/1f89c21), [2ead928](https://github.com/schiplat/super/commit/2ead928))
+
+### Added
+
+- **Benchmarks documentation.** A public measurement page covering methodology, footprint scaling (50/200/500 managed processes), control-plane latency, log drain, stability, and security posture, compared against supervisord 4.2.5 and pm2 7.1.4 — fully reproducible from `tools/benchmark/` ([Benchmarks](/docs/04-production-scenarios/benchmarks/)).
 - **Multilingual C2 homepages.** `zh-cn`, `ja`, `es`, and `ru` now use the same C2 landing layout as English, with localized contact forms, navbar alignment, and CTA footer links.
 - **Security contact** unified to `info@open.schiplat.com` across the site contact forms and repository security docs.
 
-### Documentation
+### Changed
 
 - **Release gate.** `super`, `super-pro`, and `super-manager` release workflows now call CI via `workflow_call` before creating a release or uploading assets; `rust-toolchain.toml` pins Rust 1.100.1 with `clippy` and `rustfmt`. The `super apply` examples in the docs now show the required `-f` flag.
+- **Benchmark suite reliability.** Twelve fixes across the orchestrator, generator, and runner after the first full end-to-end runs: gradient work-dir nesting that measured a bare daemon, unbounded supervisord/pm2 child-log capture (disk-full on small hosts), orphaned payload sweeps across rounds, license-env guards in colocated mode, `pm2 start` daemon-race verification with retries, correct commercial plugin names (`notify`/`isolation`), and bounded child logging in generated configs.
+- **Dependencies.** `jsonwebtoken` 12 with the explicit `rust_crypto` backend (pure-Rust RustCrypto — no aws-lc-rs build tooling for release targets), Rust minor-patch group and dashboard npm group bumps, `pin-project-lite` 0.2.19, and the `chrono` unmaintained advisory recorded in the audit allowlist with its migration rationale ([#66](https://github.com/schiplat/super/issues/66)).
 
 ## [1.10.1] - 2026-12-18
 

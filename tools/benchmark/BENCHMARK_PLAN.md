@@ -1,9 +1,9 @@
 # Super 同行基准测试方案
 
-> **文档版本：** 6.0（2026-08-29）  
+> **文档版本：** 6.1（2026-12-28）  
 > **状态：** 正式拓扑 = **4 台同规格主机并行 · 一机一臂 · 每臂 3 轮**；方法学定案，Lab 待跑  
 > **执行入口：** `tools/benchmark/benchmark_all.sh`（每台机设 `BENCH_ARM`）+ `tools/benchmark/scripts/`  
-> **公开 docs：** [vs PM2](../docs/content/docs/04-production-scenarios/migrations/vs-pm2.md) **不得再写死 RSS 数字**；cgroup 强制不是 OSS 内置
+> **公开 docs：** [vs PM2](../docs/content/docs/04-production-scenarios/migrations/vs-pm2.md) **不得写死跨硬件的 RSS 承诺**（数字随主机规格变化，营销文案一律用相对对比）；**测量页例外**：[Benchmarks](../docs/content/docs/04-production-scenarios/benchmarks/) 可引用带主机规格、方法学与复现命令的实测中位数——是测量记录，不是性能承诺；cgroup 强制不是 OSS 内置
 
 ---
 

@@ -203,3 +203,7 @@ When a program name in the file already exists on the daemon, `--on-collision` d
 | `[fcgi-program:x]` | No FastCGI spawner | Run the FCGI server behind its own process definition |
 | Per-program `*_logfile_maxbytes/_backups` | Rotation is global (`[child_logging]`) | Set global `max_size_mb` / `max_backups`; import reports the differences |
 | `%(process_num)02d` zero padding | Name templates use `{num}` without width | Fine for <10 procs; pad in your own naming if it matters |
+
+## Measured, not marketed
+
+A dated, same-workload measurement (footprint scaling to 500 processes, control-plane latency, log drain under flood, stability, and security posture — OSS Super, licensed Super, `supervisord`, and PM2) with versions and methodology lives in the [Benchmarks](/docs/04-production-scenarios/benchmarks/) page. The in-tree [benchmark suite](https://github.com/schiplat/super/tree/master/tools/benchmark) is open — run it on your own hardware and compare there rather than quoting any marketing figure.

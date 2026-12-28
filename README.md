@@ -93,6 +93,20 @@ super doctor
 
 See [Installation](https://super.docs.sconts.com/docs/01-getting-started/installation/) for `install.sh` (systemd / launchd / rc.d), manual units (`superd --foreground`), and optional `--daemon`.
 
+## Benchmarks
+
+Measured, not marketed: an open benchmark suite ([`tools/benchmark/`](tools/benchmark/)) runs superd against supervisord and pm2 on identical workloads — same payload binary, same process counts, same crash seeds. Highlights from the [published measurement page](https://super.docs.sconts.com/docs/04-production-scenarios/benchmarks/) (4 vCPU / 7.8 GiB lab host, medians):
+
+| | superd | supervisord | pm2 |
+|--|--------|-------------|-----|
+| Daemon RSS, 50 → 500 idle processes | 21 → 37 MB | 25 → 33 MB | 66 → 116 MB |
+| Status query p50 | **4.2 ms** | 113 ms | 106 ms |
+| Hot reload | **3.9 ms** | 236 ms | 98 ms |
+| Log drain per child (burst) | **814k lines/s** | 3.37M | 532k |
+| Listening ports on day 0 | **0** | 1 | 0 |
+
+superd's log consumer also streams and timestamps while it drains; the raw-drain comparison is disclosed rather than hidden. Licensed mode (two plugins) costs +12 MB of flat RSS.
+
 ## Production readiness
 
 Super `1.x` is production-ready. Every release is held to the same public contract:
