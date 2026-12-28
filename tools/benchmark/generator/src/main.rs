@@ -80,8 +80,8 @@ fn super_toml(pro: bool) -> String {
          log_backups = 0\n\n\
          [child_logging]\n\
          driver = \"file\"\n\
-         max_size_mb = 4096\n\
-         max_backups = 0\n\
+         max_size_mb = 10\n\
+         max_backups = 1\n\
          max_line_size_kb = 64\n\n\
          [storage]\n\
          log_dir = \"logs\"\n\
