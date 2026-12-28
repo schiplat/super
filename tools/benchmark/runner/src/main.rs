@@ -378,7 +378,9 @@ fn start_target(args: &Args) -> anyhow::Result<Handle> {
                 if ok && online > 0 {
                     break;
                 }
-                eprintln!("pm2 start attempt {attempt} failed (ok={ok}, online={online}); retrying");
+                eprintln!(
+                    "pm2 start attempt {attempt} failed (ok={ok}, online={online}); retrying"
+                );
                 thread::sleep(Duration::from_secs(2));
             }
             thread::sleep(Duration::from_secs(3));
@@ -542,7 +544,11 @@ fn stop_target(args: &Args, handle: &mut Handle) {
             }
             let deadline = Instant::now() + Duration::from_secs(8);
             while Instant::now() < deadline {
-                if handle.daemon_pids.iter().all(|p| !Path::new(&format!("/proc/{p}")).exists()) {
+                if handle
+                    .daemon_pids
+                    .iter()
+                    .all(|p| !Path::new(&format!("/proc/{p}")).exists())
+                {
                     break;
                 }
                 thread::sleep(Duration::from_millis(500));
@@ -601,7 +607,9 @@ fn pm2_online_count(home: &Path) -> usize {
         .args(["jlist"])
         .output()
         .ok()
-        .and_then(|out| serde_json::from_str::<serde_json::Value>(&String::from_utf8_lossy(&out.stdout)).ok())
+        .and_then(|out| {
+            serde_json::from_str::<serde_json::Value>(&String::from_utf8_lossy(&out.stdout)).ok()
+        })
         .and_then(|v| v.as_array().cloned())
         .map(|apps| apps.len())
         .unwrap_or(0)
@@ -626,9 +634,15 @@ fn copy_logrotate_module(home: &Path) -> bool {
     // pm2's scaffolding creates $PM2_HOME/modules before we get here, so copy
     // the CONTENTS (`src/.`) — a plain `cp -a src dst` would nest the whole
     // dir (modules/modules/pm2-logrotate) and pm2 would find no module.
-    let _ = Command::new("mkdir").args(["-p", &dst_dir.to_string_lossy()]).status();
+    let _ = Command::new("mkdir")
+        .args(["-p", &dst_dir.to_string_lossy()])
+        .status();
     let ok = Command::new("cp")
-        .args(["-a", &format!("{}/.", src_dir.display()), &dst_dir.to_string_lossy()])
+        .args([
+            "-a",
+            &format!("{}/.", src_dir.display()),
+            &dst_dir.to_string_lossy(),
+        ])
         .status()
         .map(|s| s.success())
         .unwrap_or(false);
