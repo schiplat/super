@@ -150,18 +150,28 @@ pub fn spawn_log_consumer(
 
         // Internal macro: unified line output (shared logic). Appends to the
         // batch buffer and broadcasts; the actual write happens once per chunk.
+        // The line arrives as a borrowed &str so the common valid-UTF-8 path
+        // never allocates; pieces are pushed as bytes instead of going through
+        // format!'s per-line machinery.
         macro_rules! emit_line {
-            ($line_str:expr, $chunk_ts:expr) => {
-                let line_str: &str = &$line_str;
+            ($line_str:expr, $chunk_ts:expr) => {{
+                let line_str: &str = $line_str;
                 // Timestamp prefix, captured at consume time. `None` keeps raw
                 // lines. The rendered stamp has second precision anyway, so
                 // the clock is read once per chunk and shared by its lines.
                 match &$chunk_ts {
                     Some(ts) => {
-                        write_buf.push_str(&format!("[{ts}] {prefix}{line_str}\n"));
+                        write_buf.push('[');
+                        write_buf.push_str(ts);
+                        write_buf.push_str("] ");
+                        write_buf.push_str(&prefix);
+                        write_buf.push_str(line_str);
+                        write_buf.push('\n');
                     }
                     None => {
-                        write_buf.push_str(&format!("{prefix}{line_str}\n"));
+                        write_buf.push_str(&prefix);
+                        write_buf.push_str(line_str);
+                        write_buf.push('\n');
                     }
                 }
 
@@ -170,11 +180,11 @@ pub fn spawn_log_consumer(
                     let msg = WsMessage::Log {
                         id,
                         source: source.as_str().to_string(),
-                        line: $line_str,
+                        line: line_str.to_string(),
                     };
                     let _ = tx.send(msg);
                 }
-            };
+            }};
         }
 
         // Core bounded read loop
@@ -193,7 +203,13 @@ pub fn spawn_log_consumer(
                 _ => {
                     // EOF or disconnect: flush remaining partial line
                     if !line_buf.is_empty() {
-                        let final_line = String::from_utf8_lossy(&line_buf).into_owned();
+                        // Zero-copy when the tail is valid UTF-8; the lossy
+                        // fallback keeps the on-disk bytes identical to what
+                        // the per-line implementation wrote.
+                        let final_line = match std::str::from_utf8(&line_buf) {
+                            Ok(s) => s,
+                            Err(_) => &String::from_utf8_lossy(&line_buf),
+                        };
                         emit_line!(final_line, chunk_ts);
                     }
                     break;
@@ -209,7 +225,10 @@ pub fn spawn_log_consumer(
                         line_buf.pop();
                     }
 
-                    let final_line = String::from_utf8_lossy(&line_buf).into_owned();
+                    let final_line = match std::str::from_utf8(&line_buf) {
+                        Ok(s) => s,
+                        Err(_) => &String::from_utf8_lossy(&line_buf),
+                    };
                     emit_line!(final_line, chunk_ts);
 
                     line_buf.clear();
@@ -220,7 +239,7 @@ pub fn spawn_log_consumer(
                     let mut final_line = String::from_utf8_lossy(&line_buf).into_owned();
                     final_line.push_str("...[TRUNCATED]");
 
-                    emit_line!(final_line, chunk_ts);
+                    emit_line!(final_line.as_str(), chunk_ts);
 
                     line_buf.clear();
                     start = i + 1;
