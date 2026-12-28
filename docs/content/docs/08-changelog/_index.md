@@ -33,7 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Release gate.** `super`, `super-pro`, and `super-manager` release workflows now call CI via `workflow_call` before creating a release or uploading assets; `rust-toolchain.toml` pins Rust 1.100.1 with `clippy` and `rustfmt`. The `super apply` examples in the docs now show the required `-f` flag.
 - **Benchmark suite reliability.** Twelve fixes across the orchestrator, generator, and runner after the first full end-to-end runs: gradient work-dir nesting that measured a bare daemon, unbounded supervisord/pm2 child-log capture (disk-full on small hosts), orphaned payload sweeps across rounds, license-env guards in colocated mode, `pm2 start` daemon-race verification with retries, correct commercial plugin names (`notify`/`isolation`), and bounded child logging in generated configs.
-- **Dependencies.** `jsonwebtoken` 12 with the explicit `rust_crypto` backend (pure-Rust RustCrypto — no aws-lc-rs build tooling for release targets), Rust minor-patch group and dashboard npm group bumps, `pin-project-lite` 0.2.19, and the `chrono` unmaintained advisory recorded in the audit allowlist with its migration rationale ([#66](https://github.com/schiplat/super/issues/66)).
+- **Dependencies.** `jsonwebtoken` 12 with the explicit `rust_crypto` backend (pure-Rust RustCrypto — no aws-lc-rs build tooling for release targets), Rust minor-patch group and dashboard npm group bumps, `pin-project-lite` 0.2.19, and the `chrono` unmaintained advisory recorded in the audit allowlist with its migration rationale ([#66](https://github.com/schiplat/super/issues/66)). The plugins lockfile bumps `zbus` 5.19.1 for RUSTSEC-2026-0724 (D-Bus DoS via the cgroups-rs chain).
 
 ## [1.10.1] - 2026-12-18
 
