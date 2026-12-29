@@ -595,8 +595,25 @@ fn map_program(
     // With `--remap-logs`, foreign absolute paths become bare file names so
     // they land inside the spool; without it they are kept as-is and the
     // apply-side validator rejects anything outside the log dir.
+    // Placeholders (`%(here)s`, `%(ENV_…)`) are expanded like every other
+    // path field — leaving them literal would create a directory named
+    // `%(here)s` inside the log dir.
     let map_log = |raw: &str, stream: &str, warnings: &mut Vec<ImportWarning>| -> Option<String> {
         let raw = raw.trim();
+        if raw.is_empty() || raw.eq_ignore_ascii_case("none") || raw == "/dev/null" {
+            return None;
+        }
+        let (expanded, used_env) = expand(raw);
+        if used_env {
+            warnings.push(warn(
+                &name,
+                format!(
+                    "{stream} log contains %(ENV_…): expanded from the importing shell — verify the value"
+                ),
+                None,
+            ));
+        }
+        let raw = expanded.trim();
         if raw.is_empty() || raw.eq_ignore_ascii_case("none") || raw == "/dev/null" {
             return None;
         }

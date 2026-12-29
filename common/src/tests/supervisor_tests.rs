@@ -285,3 +285,42 @@ fn missing_include_is_hard_error() {
         .unwrap_err();
     assert!(err.to_string().contains("[include]"));
 }
+
+#[test]
+fn here_placeholder_expands_to_source_dir() {
+    let ctx = ParseCtx {
+        here_dir: Some(PathBuf::from("/etc/supervisor/conf.d")),
+        ..Default::default()
+    };
+    let d = SupervisorFormat
+        .parse(
+            "[program:a]\ncommand=%(here)s/bin/app --flag\ndirectory=%(here)s\n",
+            &ctx,
+        )
+        .unwrap();
+    let s = &d.services[0];
+    assert_eq!(s.command, "/etc/supervisor/conf.d/bin/app");
+    assert_eq!(s.args, vec!["--flag"]);
+    assert_eq!(s.cwd.as_deref(), Some("/etc/supervisor/conf.d"));
+}
+
+#[test]
+fn log_file_placeholders_are_expanded() {
+    let ctx = ParseCtx {
+        here_dir: Some(PathBuf::from("/etc/supervisor/conf.d")),
+        ..Default::default()
+    };
+    let d = SupervisorFormat
+        .parse(
+            "[program:a]\ncommand=/bin/sleep 1\nstdout_logfile=%(here)s/app.log\nstderr_logfile=/var/log/%(program_name)s.err\n",
+            &ctx,
+        )
+        .unwrap();
+    let s = &d.services[0];
+    // Without expansion the literal path would create a `%(here)s` directory.
+    assert_eq!(
+        s.stdout_logfile.as_deref(),
+        Some("/etc/supervisor/conf.d/app.log")
+    );
+    assert_eq!(s.stderr_logfile.as_deref(), Some("/var/log/a.err"));
+}
