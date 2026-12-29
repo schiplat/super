@@ -240,16 +240,19 @@ pub async fn handle_batch_action(
     // Exit-event watermarks (daemon clock) for the programs we are about to
     // act on: an exit recorded before this action must not be mistaken for its
     // outcome. Only needed when `--wait` will verify a start/restart outcome.
+    // Reuses the IDs already resolved above (`old_pids` is keyed by every
+    // previewed program; `req.target_ids` covers the single-target path).
     let mut exit_baselines: std::collections::HashMap<uuid::Uuid, client::ExitBaseline> =
         std::collections::HashMap::new();
     if wait && !matches!(req.action, BatchAction::Stop { .. } | BatchAction::Remove) {
-        let ids: Vec<uuid::Uuid> = match &req.target_ids {
-            Some(ids) => ids.clone(),
-            None => client::resolve_target_details(&ctx.client, &ctx.base_url, &target)
-                .await
-                .map(|progs| progs.into_iter().map(|p| p.id).collect())
-                .unwrap_or_default(),
-        };
+        let mut ids: Vec<uuid::Uuid> = old_pids.keys().copied().collect();
+        if let Some(target_ids) = &req.target_ids {
+            for id in target_ids {
+                if !old_pids.contains_key(id) {
+                    ids.push(*id);
+                }
+            }
+        }
         for id in ids {
             exit_baselines.insert(
                 id,
