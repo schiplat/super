@@ -1062,7 +1062,26 @@ impl Manager {
                                     "Cron job {} is running at max_concurrent={max_concurrent}; terminating oldest run for the new one.",
                                     name
                                 );
-                                let _ = self.apply_signal_oldest(t.id, Signal::SIGTERM);
+                                // Mark the oldest instance `stopping` (so its exit
+                                // is a clean intentional stop, not a crash/Fatal)
+                                // and escalate to SIGKILL after stopsecs.
+                                if let Some(oldest) = self
+                                    .registry
+                                    .get_running(&t.id)
+                                    .map(|s| s.pid)
+                                    && let Err(e) = self.controller.stop_instance_graceful(
+                                        &mut self.registry,
+                                        t.id,
+                                        oldest,
+                                    )
+                                {
+                                    tracing::warn!(
+                                        "Cron overlap kill failed for {} (PID {}): {}",
+                                        name,
+                                        oldest,
+                                        e
+                                    );
+                                }
                                 continue;
                             }
                         }
@@ -1257,24 +1276,6 @@ impl Manager {
                 .map_err(|e| anyhow::anyhow!("Failed to signal program {}: {}", id, e))?;
         }
         Ok(())
-    }
-
-    /// Send a signal to the oldest running instance only. Used by the cron
-    /// `on_overlap = kill` policy, which must free a single `max_concurrent`
-    /// slot for the new firing rather than terminate every instance.
-    fn apply_signal_oldest(&self, id: Uuid, signal: Signal) -> anyhow::Result<()> {
-        let Some(state) = self.registry.get_running(&id) else {
-            return Err(anyhow::anyhow!("Program is not running"));
-        };
-        tracing::info!(
-            "Sending signal {:?} to program {} oldest instance (PGID: {})",
-            signal,
-            id,
-            state.pid
-        );
-        // Negative PID targets the process group
-        nix::sys::signal::kill(nix::unistd::Pid::from_raw(-(state.pid as i32)), signal)
-            .map_err(|e| anyhow::anyhow!("Failed to signal program {}: {}", id, e))
     }
 
     //

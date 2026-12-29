@@ -376,6 +376,71 @@ async fn on_overlap_kill_terminates_running_instance() {
     handle.shutdown().await.expect("Shutdown failed");
 }
 
+/// Regression: a process that does not trap TERM is killed by the signal
+/// (exit code None). That must be a clean intentional stop, never a
+/// Fatal/process_fatal event for the cron job.
+#[tokio::test]
+async fn on_overlap_kill_without_trap_is_not_fatal() {
+    let logs = tempfile::tempdir().unwrap();
+    let marker = logs.path().join("kill-untrapped.log");
+    let (handle, _temp) = manager_with_temp(logs.path().to_path_buf()).await;
+
+    // No trap: SIGTERM kills `sleep` with a signal exit (code None).
+    let script = format!(
+        "echo start >> {}; sleep 5; echo end >> {}",
+        marker.display(),
+        marker.display()
+    );
+    let req = CreateProgramRequest {
+        name: Some("kill-untrapped-cron".to_string()),
+        command: "sh".to_string(),
+        args: vec!["-c".to_string(), script],
+        autostart: true,
+        cron: Some("* * * * * *".to_string()),
+        on_overlap: Some(CronOverlap::Kill),
+        max_concurrent: Some(1),
+        max_queued: Some(10),
+        ..Default::default()
+    };
+    let ids = handle.create_program(req).await.expect("Create failed");
+    let id = ids[0];
+
+    let lines = wait_until(
+        &marker,
+        |l| count(l, "start") >= 2,
+        Duration::from_secs(8),
+    )
+    .await;
+    assert!(
+        count(&lines, "start") >= 2,
+        "expected a replacement run, got {lines:?}"
+    );
+
+    // Give the exit handler time to record events for the killed run.
+    tokio::time::sleep(Duration::from_millis(800)).await;
+
+    let events = handle
+        .get_program_events(id)
+        .await
+        .expect("Get events failed");
+    let fatals = events
+        .iter()
+        .filter(|e| e.event == "process_fatal")
+        .collect::<Vec<_>>();
+    assert!(
+        fatals.is_empty(),
+        "an intentional cron overlap kill must not record process_fatal: {fatals:?}"
+    );
+    let info = handle.get_program(id).await.expect("Get failed");
+    assert!(
+        !matches!(info.state, common::ProcessStatus::Fatal),
+        "program must not be Fatal after an overlap kill, state={:?}",
+        info.state
+    );
+
+    handle.shutdown().await.expect("Shutdown failed");
+}
+
 /// `on_overlap = kill` with `max_concurrent > 1` must terminate only the
 /// *oldest* instance to free a single slot — a sibling must survive and be
 /// allowed to finish its run.
