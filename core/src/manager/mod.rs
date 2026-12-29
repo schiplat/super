@@ -23,6 +23,7 @@ use common::{
     validate_depends_on_refs, validate_signal_restart_requires_health_probe,
     validate_update_program_request, with_program_location,
 };
+use futures_util::FutureExt;
 use glob::glob;
 use nix::sys::signal::Signal;
 use std::collections::{HashMap, HashSet};
@@ -511,9 +512,28 @@ impl Manager {
             }
         }
 
-        // Main message loop
+        // Main message loop. A panic inside one command must not kill the
+        // whole actor (that would leave every API caller erroring and stop
+        // cron/health/restarts with all children unsupervised): catch it,
+        // log, and keep serving.
         while let Some(cmd) = self.rx.recv().await {
-            self.handle_command(cmd).await;
+            match std::panic::AssertUnwindSafe(self.handle_command(cmd))
+                .catch_unwind()
+                .await
+            {
+                Ok(()) => {}
+                Err(payload) => {
+                    let detail = payload
+                        .downcast_ref::<&str>()
+                        .map(|s| s.to_string())
+                        .or_else(|| payload.downcast_ref::<String>().cloned())
+                        .unwrap_or_else(|| "<non-string panic payload>".to_string());
+                    tracing::error!(
+                        "Manager command panicked (actor kept alive): {}",
+                        detail
+                    );
+                }
+            }
         }
         tracing::info!("Manager Loop exited.");
     }

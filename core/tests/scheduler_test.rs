@@ -185,3 +185,24 @@ fn missed_slot_count_is_capped() {
         "count must stop at the cap, not iterate 1000 slots"
     );
 }
+
+/// A huge jitter value must not panic inside `ChronoDuration::seconds`
+/// (which panics past `i64::MAX / 1000`); the scheduler clamps defensively so
+/// pre-existing bad snapshots/configs cannot kill the manager actor.
+#[test]
+fn oversized_jitter_is_clamped_not_panicking() {
+    let mut scheduler = CronScheduler::new();
+    let id = Uuid::new_v4();
+    let before = Utc::now();
+    // Would panic without the clamp.
+    scheduler.upsert(id, "0/1 * * * * * *", u64::MAX, None);
+    let next = scheduler.get_next_run(&id).expect("next run registered");
+    // Clamped to MAX_JITTER_SEC (one day), so the deadline is at most a day out.
+    assert!(
+        next <= before + chrono::Duration::seconds(2 + common::MAX_JITTER_SEC as i64),
+        "oversized jitter must be clamped to MAX_JITTER_SEC: next={next}"
+    );
+    // set_jitter path is clamped too.
+    scheduler.set_jitter(&id, u64::MAX);
+    assert!(scheduler.get_next_run(&id).is_some());
+}

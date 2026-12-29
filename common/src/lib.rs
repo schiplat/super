@@ -167,6 +167,9 @@ pub const DEFAULT_MAX_QUEUED: u32 = 100;
 pub const MAX_CONCURRENT_CAP: u32 = 64;
 /// Hard upper bound for `max_queued`.
 pub const MAX_QUEUED_CAP: u32 = 10000;
+/// Hard upper bound for cron `jitter_sec` (one day). Also keeps
+/// `chrono::Duration::seconds` well inside its panic-free range.
+pub const MAX_JITTER_SEC: u64 = 86_400;
 /// Hard upper bound for `numprocs` (one program definition → N OS processes).
 /// Expansion happens in the manager actor, so an unbounded value would stall
 /// the whole daemon on a single create/stack-apply request.

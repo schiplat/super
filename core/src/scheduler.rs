@@ -41,7 +41,11 @@ impl Default for CronScheduler {
     }
 }
 
-fn jitter_offset(jitter_sec: u64) -> ChronoDuration {
+fn jitter_offset(raw: u64) -> ChronoDuration {
+    // Clamp defensively: persisted snapshots / configs written before the
+    // API-side cap (MAX_JITTER_SEC) could still carry a huge value, and
+    // `ChronoDuration::seconds` panics past i64::MAX / 1000.
+    let jitter_sec = raw.min(common::MAX_JITTER_SEC);
     if jitter_sec == 0 {
         return ChronoDuration::zero();
     }

@@ -349,6 +349,33 @@ fn create_rejects_max_queued_over_cap() {
 }
 
 #[test]
+fn create_and_update_reject_jitter_sec_over_cap() {
+    let dir = tmp_logs();
+    // At the cap: accepted.
+    let mut req = minimal_create("/bin/true");
+    req.jitter_sec = Some(crate::MAX_JITTER_SEC);
+    validate_create_program_request(&req, dir.path()).unwrap();
+    // Over the cap: rejected. A huge value reaches
+    // chrono::Duration::seconds() inside the manager actor, which panics.
+    req.jitter_sec = Some(crate::MAX_JITTER_SEC + 1);
+    let err = validate_create_program_request(&req, dir.path()).unwrap_err();
+    assert!(err.to_string().contains("jitter_sec"), "{err}");
+    // The historical panic trigger (i64::MAX / 1000 + 1 seconds).
+    for v in [i64::MAX as u64 / 1000 + 1, u64::MAX] {
+        req.jitter_sec = Some(v);
+        let err = validate_create_program_request(&req, dir.path()).unwrap_err();
+        assert!(err.to_string().contains("jitter_sec"), "{err}");
+    }
+    // Update path: same guard.
+    let req = UpdateProgramRequest {
+        jitter_sec: Some(crate::MAX_JITTER_SEC + 1),
+        ..Default::default()
+    };
+    let err = validate_update_program_request(&req, dir.path()).unwrap_err();
+    assert!(err.to_string().contains("jitter_sec"), "{err}");
+}
+
+#[test]
 fn create_rejects_numprocs_over_cap() {
     let dir = tmp_logs();
     // At the cap: accepted.
