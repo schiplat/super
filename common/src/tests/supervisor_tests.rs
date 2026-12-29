@@ -324,3 +324,106 @@ fn log_file_placeholders_are_expanded() {
     );
     assert_eq!(s.stderr_logfile.as_deref(), Some("/var/log/a.err"));
 }
+
+#[test]
+fn duplicate_section_is_flagged_and_later_ignored() {
+    let d = parse(
+        "[program:web]\ncommand=/bin/echo first\n\n[program:web]\ncommand=/bin/echo second\n",
+    );
+    assert_eq!(
+        d.services.len(),
+        1,
+        "the later duplicate section is dropped"
+    );
+    assert_eq!(d.services[0].args, vec!["first"]);
+    let w = d
+        .warnings
+        .iter()
+        .find(|w| w.message.contains("duplicate section"))
+        .expect("duplicate section warning");
+    assert!(w.message.contains("[program:web]"), "{}", w.message);
+}
+
+#[test]
+fn duplicate_key_is_flagged_and_first_value_kept() {
+    let d = parse("[program:web]\ncommand=/bin/echo first\ncommand=/bin/echo second\n");
+    assert_eq!(d.services.len(), 1);
+    assert_eq!(
+        d.services[0].args,
+        vec!["first"],
+        "first key value wins (matching entry())"
+    );
+    let w = d
+        .warnings
+        .iter()
+        .find(|w| w.message.contains("duplicate key"))
+        .expect("duplicate key warning");
+    assert!(w.message.contains("command"), "{}", w.message);
+}
+
+#[test]
+fn duplicate_section_across_include_files_is_flagged() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path();
+    std::fs::write(
+        root.join("a.conf"),
+        "[program:web]\ncommand=/bin/echo first\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("b.conf"),
+        "[program:web]\ncommand=/bin/echo second\n",
+    )
+    .unwrap();
+    let main = format!(
+        "[include]\nfiles={}/a.conf {}/b.conf\n",
+        root.display(),
+        root.display()
+    );
+    let d = SupervisorFormat
+        .parse(
+            &main,
+            &ParseCtx {
+                here_dir: Some(root.to_path_buf()),
+                allow_include: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(d.services.len(), 1);
+    assert!(
+        d.warnings.iter().any(|w| w
+            .message
+            .contains("duplicate section [program:web] across included files")),
+        "warnings: {:?}",
+        d.warnings
+    );
+}
+
+#[test]
+fn env_value_containing_its_own_token_does_not_loop() {
+    // A shell variable whose value contains its own placeholder used to make
+    // `out.replace(&token, &val)` reproduce the token forever (infinite loop).
+    unsafe { std::env::set_var("IMPORT_TEST_SELFREF", "%(ENV_IMPORT_TEST_SELFREF)s") };
+    let d = parse(
+        "[program:a]\ncommand=/bin/sleep 1\nenvironment=SELF=\"%(ENV_IMPORT_TEST_SELFREF)s\"\n",
+    );
+    assert_eq!(
+        d.services[0].env.get("SELF").map(String::as_str),
+        Some("%(ENV_IMPORT_TEST_SELFREF)s"),
+        "the env value must be inserted literally, not re-expanded"
+    );
+}
+
+#[test]
+fn malformed_env_token_does_not_swallow_following_valid_token() {
+    unsafe { std::env::set_var("IMPORT_TEST_GOOD", "ok") };
+    let d = parse(
+        "[program:a]\ncommand=/bin/sleep 1\nenvironment=X=\"%(ENV_IMPORT_TEST_GOOD)%(ENV_IMPORT_TEST_GOOD)s\"\n",
+    );
+    // The malformed first token stays literal; the second valid token expands.
+    assert_eq!(
+        d.services[0].env.get("X").map(String::as_str),
+        Some("%(ENV_IMPORT_TEST_GOOD)ok")
+    );
+}

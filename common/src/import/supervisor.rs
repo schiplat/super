@@ -46,7 +46,7 @@ impl StackFormat for SupervisorFormat {
     }
 
     fn parse(&self, input: &str, ctx: &ParseCtx) -> anyhow::Result<StackDraft> {
-        let mut sections = parse_ini(input)?;
+        let (mut sections, mut parse_warnings) = parse_ini(input)?;
 
         // Expand `[include] files=...` breadth-first, resolving relative
         // patterns against the including file's directory. Missing includes
@@ -76,7 +76,9 @@ impl StackFormat for SupervisorFormat {
                 seen_includes.push(file.clone());
                 let content = std::fs::read_to_string(&file)
                     .map_err(|e| anyhow::anyhow!("[include] {}: {e}", file.display()))?;
-                for sec in parse_ini(&content)? {
+                let (inc_sections, inc_warnings) = parse_ini(&content)?;
+                parse_warnings.extend(inc_warnings);
+                for sec in inc_sections {
                     if sec.name == "include" {
                         let dir = file.parent().unwrap_or(Path::new(".")).to_path_buf();
                         for e in &sec.entries {
@@ -94,7 +96,32 @@ impl StackFormat for SupervisorFormat {
         }
         sections.extend(included_sections);
 
-        let mut draft = StackDraft::default();
+        // Duplicate section names across included files: parse_ini only sees
+        // one file at a time, so check the combined list here too.
+        let mut seen_any: HashMap<String, ()> = HashMap::new();
+        let mut combined: Vec<RawSection> = Vec::with_capacity(sections.len());
+        for sec in sections {
+            if seen_any.contains_key(&sec.name) {
+                parse_warnings.push(ImportWarning {
+                    severity: WarningSeverity::Warn,
+                    section: format!("[{}]", sec.name),
+                    message: format!(
+                        "duplicate section [{}] across included files; the later section is ignored",
+                        sec.name
+                    ),
+                    suggestion: None,
+                });
+                continue;
+            }
+            seen_any.insert(sec.name.clone(), ());
+            combined.push(sec);
+        }
+        let sections = combined;
+
+        let mut draft = StackDraft {
+            warnings: parse_warnings,
+            ..Default::default()
+        };
         let mut env_cache: Option<HashMap<String, String>> = None;
         for sec in &sections {
             match classify(&sec.name) {
@@ -191,8 +218,17 @@ fn classify(name: &str) -> SectionKind {
 /// Minimal INI parser: `[section]`, `key=value`, `;`/`#` comments,
 /// backslash-newline continuation. Values keep inner quotes (stripped later
 /// where semantics demand, e.g. `environment`).
-fn parse_ini(input: &str) -> anyhow::Result<Vec<RawSection>> {
+///
+/// Duplicate sections/keys are flagged (supervisord's ConfigParser is strict
+/// and refuses them; silently diverging from the source would hide config
+/// mistakes). First definition wins, matching `RawSection::entry`.
+fn parse_ini(input: &str) -> anyhow::Result<(Vec<RawSection>, Vec<ImportWarning>)> {
     let mut sections: Vec<RawSection> = Vec::new();
+    let mut warnings: Vec<ImportWarning> = Vec::new();
+    let mut seen_sections: HashMap<String, usize> = HashMap::new();
+    // Entries that follow a skipped duplicate section header must not leak
+    // into the previous section.
+    let mut current_skipped = false;
     // Split into logical lines first, joining backslash continuations.
     let mut logical: Vec<(usize, String)> = Vec::new();
     let mut lines = input.lines().enumerate();
@@ -222,10 +258,27 @@ fn parse_ini(input: &str) -> anyhow::Result<Vec<RawSection>> {
             if name.is_empty() {
                 anyhow::bail!("line {line_no}: empty section name");
             }
+            if let Some(first_line) = seen_sections.get(&name) {
+                warnings.push(ImportWarning {
+                    severity: WarningSeverity::Warn,
+                    section: format!("[{name}]"),
+                    message: format!(
+                        "duplicate section [{name}] at line {line_no} (first defined at line {first_line}); the later section is ignored"
+                    ),
+                    suggestion: None,
+                });
+                current_skipped = true;
+                continue;
+            }
+            seen_sections.insert(name.clone(), line_no);
+            current_skipped = false;
             sections.push(RawSection {
                 name,
                 entries: Vec::new(),
             });
+            continue;
+        }
+        if current_skipped {
             continue;
         }
         let Some(sec) = sections.last_mut() else {
@@ -238,12 +291,23 @@ fn parse_ini(input: &str) -> anyhow::Result<Vec<RawSection>> {
         if key.is_empty() {
             anyhow::bail!("line {line_no}: empty key");
         }
+        if sec.entries.iter().any(|e| e.key == key) {
+            warnings.push(ImportWarning {
+                severity: WarningSeverity::Warn,
+                section: format!("[{}]", sec.name),
+                message: format!(
+                    "duplicate key `{key}` at line {line_no}; the first value is kept, the later value is ignored"
+                ),
+                suggestion: None,
+            });
+            continue;
+        }
         sec.entries.push(RawEntry {
             key: key.to_string(),
             value: value.trim().to_string(),
         });
     }
-    Ok(sections)
+    Ok((sections, warnings))
 }
 
 // ------------------------- value helpers -------------------------
@@ -298,34 +362,53 @@ fn shlex_split(s: &str) -> Vec<String> {
 /// `%(group_name)s` resolve from context. Returns the expanded string plus
 /// whether any `%(ENV_…)` placeholder was used (callers warn: the expansion
 /// came from *this* shell, which may differ from the source daemon's).
+///
+/// Single left-to-right pass over the source text: replaced values are never
+/// re-scanned (an env value containing its own token, e.g.
+/// `FOO='%(ENV_FOO)s'`, must not loop forever) and a malformed token like
+/// `%(ENV_A)%(ENV_B)s` leaves the broken part literal instead of swallowing
+/// the following valid token.
 fn expand_placeholders(
     value: &str,
     env: &HashMap<String, String>,
     here: Option<&Path>,
     program_name: &str,
 ) -> (String, bool) {
-    let mut out = value.to_string();
+    let _ = env;
+    let here_str = here.map(|p| p.display().to_string()).unwrap_or_default();
+    let mut out = String::with_capacity(value.len());
     let mut used_env = false;
-    for (token, rep) in [
-        (
-            "%(here)s".to_string(),
-            here.map(|p| p.display().to_string()).unwrap_or_default(),
-        ),
-        ("%(program_name)s".to_string(), program_name.to_string()),
-    ] {
-        if out.contains(&token) {
-            out = out.replace(&token, &rep);
+    let bytes = value.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && bytes.get(i + 1) == Some(&b'(') {
+            // Token shape: "%(" NAME ")s" — NAME must be non-empty and the
+            // closing paren must be followed by the conversion char `s`.
+            if let Some(rel_close) = value[i + 2..].find(')') {
+                let close = i + 2 + rel_close;
+                if bytes.get(close + 1) == Some(&b's') {
+                    let name = &value[i + 2..close];
+                    let replacement = match name {
+                        "here" => Some(here_str.clone()),
+                        "program_name" => Some(program_name.to_string()),
+                        other if other.starts_with("ENV_") && other.len() > 4 => {
+                            used_env = true;
+                            Some(std::env::var(&other[4..]).unwrap_or_default())
+                        }
+                        _ => None,
+                    };
+                    if let Some(rep) = replacement {
+                        out.push_str(&rep);
+                        i = close + 2;
+                        continue;
+                    }
+                }
+            }
         }
-    }
-    while let Some(start) = out.find("%(ENV_") {
-        let Some(rest) = out.get(start..) else { break };
-        let Some(close) = rest.find(")s") else { break };
-        let Some(var) = rest.get(6..close) else { break };
-        let token = format!("%(ENV_{var})s");
-        let val = std::env::var(var).unwrap_or_default();
-        let _ = env;
-        used_env = true;
-        out = out.replace(&token, &val);
+        // Not a recognised placeholder: copy one character and keep scanning.
+        let ch = value[i..].chars().next().expect("char boundary");
+        out.push(ch);
+        i += ch.len_utf8();
     }
     (out, used_env)
 }
