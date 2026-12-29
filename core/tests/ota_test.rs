@@ -1236,3 +1236,95 @@ async fn test_ota_verify_timeout_zero_disables_timer() {
         "verify_timeout=0 must leave WAL pending"
     );
 }
+
+/// Regression: restart_policy=immediate must escalate to SIGKILL for a
+/// process that ignores SIGTERM. Without the escalation the OTA stalls
+/// forever: handle_ota_verify_timeout skips restart_requested instances, so
+/// nothing else would ever force the process down.
+#[tokio::test]
+async fn test_ota_immediate_kills_sigterm_ignoring_process() {
+    let (handle, _tmp, target_bin, data_file) = setup_system().await;
+    let mock_server = MockServer::start().await;
+
+    let v2_content = "VERSION_2_STUBBORN";
+    let v2_hash = calculate_hash(v2_content);
+    Mock::given(method("GET"))
+        .and(path("/download/v2"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(v2_content))
+        .mount(&mock_server)
+        .await;
+
+    // Ignores SIGTERM: only SIGKILL ends it.
+    let req = CreateProgramRequest {
+        name: Some("app-stubborn".to_string()),
+        command: "sh".to_string(),
+        args: vec![
+            "-c".to_string(),
+            "trap '' TERM; while true; do sleep 1; done".to_string(),
+        ],
+        autostart: true,
+        startsecs: 1,
+        stopsecs: Some(1),
+        ..Default::default()
+    };
+    let id = handle.create_program(req).await.unwrap()[0];
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let info_v1 = handle.get_program(id).await.unwrap();
+    let pid_v1 = info_v1.pid.expect("v1 should have a PID");
+    assert_eq!(info_v1.state, ProcessStatus::Healthy);
+
+    handle
+        .update_program(
+            id,
+            UpdateProgramRequest {
+                artifact: Some(ArtifactConfig {
+                    source: format!("{}/download/v2", mock_server.uri()),
+                    checksum: v2_hash,
+                    extract: false,
+                    destination: target_bin.to_string_lossy().to_string(),
+                    restart_policy: "immediate".to_string(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+
+    // Within ~4s: SIGTERM ignored -> SIGKILL after stopsecs=1 -> restart with
+    // a new PID -> synthetic Healthy -> WAL committed.
+    let mut new_pid = None;
+    for _ in 0..40 {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        if let Ok(info) = handle.get_program(id).await
+            && let Some(p) = info.pid
+            && p != pid_v1
+        {
+            new_pid = Some(p);
+            break;
+        }
+    }
+    assert!(
+        new_pid.is_some(),
+        "SIGTERM-ignoring process was never replaced — OTA immediate stalled"
+    );
+
+    // Wait for the WAL commit (restore_path cleared) after the new PID reports Healthy.
+    let mut committed = false;
+    for _ in 0..40 {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        if let Ok(saved) = super_core::store::load_with_recovery(&data_file).await
+            && let Some(cfg) = saved.programs.get(&id)
+            && cfg.restore_path.is_none()
+        {
+            committed = true;
+            break;
+        }
+    }
+    assert!(committed, "OTA transaction did not commit after restart");
+    assert_eq!(
+        std::fs::read_to_string(&target_bin).unwrap(),
+        v2_content,
+        "file swap must persist"
+    );
+}

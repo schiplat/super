@@ -1731,12 +1731,32 @@ impl Manager {
                 tracing::info!(
                     "Restarting process to load new binary (restart_policy=immediate)..."
                 );
-                if let Some(state) = self.registry.get_running_mut(&id) {
+                let restart_pid = self.registry.get_running_mut(&id).map(|state| {
                     state.restart_requested = true;
+                    state.pid
+                });
+                if let Some(target_pid) = restart_pid {
+                    // Target the process group (negative PID), matching every
+                    // other stop/restart path, and arm the SIGKILL escalation:
+                    // a process that ignores SIGTERM would otherwise stall the
+                    // OTA forever — `handle_ota_verify_timeout` skips
+                    // `restart_requested` instances, so nothing else would
+                    // ever force it down.
                     let _ = nix::sys::signal::kill(
-                        nix::unistd::Pid::from_raw(state.pid as i32),
+                        nix::unistd::Pid::from_raw(-(target_pid as i32)),
                         Signal::SIGTERM,
                     );
+                    let tx = self.tx_self.clone();
+                    let timeout_sec = self.controller.stop_timeout(&self.registry, id);
+                    tokio::spawn(async move {
+                        tokio::time::sleep(Duration::from_secs(timeout_sec)).await;
+                        let _ = tx
+                            .send(Command::CheckTimeoutKill {
+                                id,
+                                target_pids: vec![target_pid],
+                            })
+                            .await;
+                    });
                 } else if held_stopped {
                     tracing::info!(
                         "OTA immediate for {}: program is held-stopped; new binary activates on the next explicit start",
