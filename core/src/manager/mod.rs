@@ -528,10 +528,7 @@ impl Manager {
                         .map(|s| s.to_string())
                         .or_else(|| payload.downcast_ref::<String>().cloned())
                         .unwrap_or_else(|| "<non-string panic payload>".to_string());
-                    tracing::error!(
-                        "Manager command panicked (actor kept alive): {}",
-                        detail
-                    );
+                    tracing::error!("Manager command panicked (actor kept alive): {}", detail);
                 }
             }
         }
@@ -1065,10 +1062,8 @@ impl Manager {
                                 // Mark the oldest instance `stopping` (so its exit
                                 // is a clean intentional stop, not a crash/Fatal)
                                 // and escalate to SIGKILL after stopsecs.
-                                if let Some(oldest) = self
-                                    .registry
-                                    .get_running(&t.id)
-                                    .map(|s| s.pid)
+                                if let Some(oldest) =
+                                    self.registry.get_running(&t.id).map(|s| s.pid)
                                     && let Err(e) = self.controller.stop_instance_graceful(
                                         &mut self.registry,
                                         t.id,

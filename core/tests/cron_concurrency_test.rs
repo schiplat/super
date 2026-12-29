@@ -405,12 +405,7 @@ async fn on_overlap_kill_without_trap_is_not_fatal() {
     let ids = handle.create_program(req).await.expect("Create failed");
     let id = ids[0];
 
-    let lines = wait_until(
-        &marker,
-        |l| count(l, "start") >= 2,
-        Duration::from_secs(8),
-    )
-    .await;
+    let lines = wait_until(&marker, |l| count(l, "start") >= 2, Duration::from_secs(8)).await;
     assert!(
         count(&lines, "start") >= 2,
         "expected a replacement run, got {lines:?}"
