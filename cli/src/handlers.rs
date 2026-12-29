@@ -259,22 +259,27 @@ pub async fn handle_batch_action(
         result.failed.len()
     );
 
+    let failed_count = result.failed.len();
+    let total_count = result.affected.len() + failed_count;
+    let failed_detail: Vec<String> = result
+        .failed
+        .iter()
+        .map(|(id, err)| format!("{id}: {err}"))
+        .collect();
+    let affected_ids = result.affected;
+
     // 5. Wait for status change. The caller asked `--wait`/`--wait-healthy`
     //    for confirmation that the target state was reached, so a program that
     //    never gets there (timeout, crash, backoff, lost daemon) fails the
     //    command instead of printing a warning and exiting 0 — the scripted
     //    path must not proceed on an unconfirmed state (mirror of
     //    `super reload --wait`'s readiness timeout).
-    if wait && !result.affected.is_empty() {
-        // Remove does not need wait; no wait target means nothing to verify.
-        let Some(target_state) = wait_target else {
-            return Ok(());
-        };
-        if matches!(req.action, BatchAction::Remove) {
-            return Ok(());
-        }
-
-        let affected_count = result.affected.len();
+    if wait
+        && !affected_ids.is_empty()
+        && !matches!(req.action, BatchAction::Remove)
+        && let Some(target_state) = wait_target
+    {
+        let affected_count = affected_ids.len();
         println!(
             "Waiting for {} programs to reach target state...",
             affected_count
@@ -283,7 +288,7 @@ pub async fn handle_batch_action(
         let mut verified = 0usize;
         let mut failures: Vec<String> = Vec::new();
 
-        for id in result.affected {
+        for id in affected_ids {
             // Require PID change first on restart, then optionally Healthy, so a
             // wait cannot false-confirm on the still-Healthy old process.
             if matches!(req.action, BatchAction::Restart) {
@@ -341,6 +346,17 @@ pub async fn handle_batch_action(
                 timeout_sec
             ));
         }
+    }
+
+    // The daemon reported per-program failures: exit non-zero so scripts do
+    // not treat a partially (or fully) failed batch as success.
+    if failed_count > 0 {
+        return Err(anyhow::anyhow!(
+            "{} of {} program(s) failed: {}",
+            failed_count,
+            total_count,
+            failed_detail.join("; ")
+        ));
     }
 
     Ok(())
