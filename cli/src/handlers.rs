@@ -237,6 +237,26 @@ pub async fn handle_batch_action(
 
     // 3. Send single request
     let url = format!("{}/api/v1/programs/batch", ctx.base_url);
+    // Exit-event watermarks (daemon clock) for the programs we are about to
+    // act on: an exit recorded before this action must not be mistaken for its
+    // outcome. Only needed when `--wait` will verify a start/restart outcome.
+    let mut exit_baselines: std::collections::HashMap<uuid::Uuid, client::ExitBaseline> =
+        std::collections::HashMap::new();
+    if wait && !matches!(req.action, BatchAction::Stop { .. } | BatchAction::Remove) {
+        let ids: Vec<uuid::Uuid> = match &req.target_ids {
+            Some(ids) => ids.clone(),
+            None => client::resolve_target_details(&ctx.client, &ctx.base_url, &target)
+                .await
+                .map(|progs| progs.into_iter().map(|p| p.id).collect())
+                .unwrap_or_default(),
+        };
+        for id in ids {
+            exit_baselines.insert(
+                id,
+                client::capture_exit_baseline(&ctx.client, &ctx.base_url, id).await,
+            );
+        }
+    }
     let resp = ctx.client.post(&url).json(&req).send().await?;
 
     let status = resp.status();
@@ -289,6 +309,10 @@ pub async fn handle_batch_action(
         let mut failures: Vec<String> = Vec::new();
 
         for id in affected_ids {
+            let baseline = exit_baselines
+                .get(&id)
+                .copied()
+                .unwrap_or(client::ExitBaseline::Unknown);
             // Require PID change first on restart, then optionally Healthy, so a
             // wait cannot false-confirm on the still-Healthy old process.
             if matches!(req.action, BatchAction::Restart) {
@@ -299,6 +323,7 @@ pub async fn handle_batch_action(
                     id,
                     WaitTarget::Restarted(old_pid),
                     timeout_sec,
+                    baseline,
                 )
                 .await
                 {
@@ -312,6 +337,7 @@ pub async fn handle_batch_action(
                         id,
                         WaitTarget::Healthy,
                         timeout_sec,
+                        baseline,
                     )
                     .await
                 {
@@ -322,8 +348,15 @@ pub async fn handle_batch_action(
                 continue;
             }
 
-            match client::wait_for_status(&ctx.client, &ctx.base_url, id, target_state, timeout_sec)
-                .await
+            match client::wait_for_status(
+                &ctx.client,
+                &ctx.base_url,
+                id,
+                target_state,
+                timeout_sec,
+                baseline,
+            )
+            .await
             {
                 Ok(()) => verified += 1,
                 Err(e) => failures.push(format!("{id}: {e}")),
