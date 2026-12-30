@@ -16,7 +16,7 @@ pub mod store;
 pub mod throttle;
 
 #[cfg(test)]
-#[path = "gate_tests.rs"]
+#[path = "../tests/gate_tests.rs"]
 mod gate_tests;
 
 pub use middleware::{AuthState, attach_core_auth, is_auth_exempt, is_sso_public};

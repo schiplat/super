@@ -97,5 +97,5 @@ pub fn is_sensitive_read(method: &Method, path: &str) -> bool {
 }
 
 #[cfg(test)]
-#[path = "policy_tests.rs"]
+#[path = "../tests/policy_tests.rs"]
 mod tests;
