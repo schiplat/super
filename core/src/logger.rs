@@ -546,15 +546,32 @@ mod tests {
     /// Regression: when the log file cannot be set up (here: the log dir path
     /// is occupied by a regular file so `create_dir_all` fails), the consumer
     /// must keep draining the child's pipe instead of returning and closing
-    /// the read end. Otherwise the child would hit EPIPE (or block forever on
-    /// a full pipe) and lose every subsequent output line.
+    /// the read end. The child writes 64 KiB then drops a marker file; with
+    /// the read end closed the child's writes fail (EPIPE — Rust children run
+    /// with SIGPIPE ignored) and the marker never appears.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn consumer_survives_unopenable_log_file_and_keeps_draining() {
+        use tokio::process::Command;
+
         let dir = tempfile::tempdir().unwrap();
         // Occupy the would-be log dir path with a regular file.
         let blocked = dir.path().join("logs");
         std::fs::write(&blocked, b"not a directory").unwrap();
 
+        let marker = dir.path().join("drained.marker");
+        let mut child = Command::new("sh")
+            .arg("-c")
+            // 512 KiB > the 64 KiB pipe buffer: with the read end closed,
+            // dd hits EPIPE partway and never reaches the marker.
+            .arg(format!(
+                "dd if=/dev/zero bs=1024 count=512 2>/dev/null && echo ok > {}",
+                marker.display()
+            ))
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .expect("spawn dd child");
+
+        let stdout = child.stdout.take().expect("piped stdout");
         let config = LogConfig {
             log_dir: blocked.clone(),
             max_size: 1024 * 1024,
@@ -565,23 +582,24 @@ mod tests {
             timestamp: LogTimestamp::None,
             custom_path: None,
         };
-        let (tx, _rx) = tokio::sync::broadcast::channel(16);
+        let (tx, _rx) = tokio::sync::broadcast::channel::<WsMessage>(16);
+        spawn_log_consumer(uuid::Uuid::new_v4(), LogSource::Stdout, stdout, config, tx);
 
-        // duplex(64): the writer side blocks once 64 bytes are unread, so any
-        // abandonment of the read end would surface as a stuck/failed write.
-        let (mut client, server) = tokio::io::duplex(64);
-        spawn_log_consumer(uuid::Uuid::new_v4(), LogSource::Stdout, server, config, tx);
-
-        // More than the duplex buffer (64 bytes): only completes if the
-        // consumer keeps reading (Stdout fallback drains continuously).
-        let payload = "x".repeat(512);
-        let write_all = async {
-            use tokio::io::AsyncWriteExt;
-            client.write_all(payload.as_bytes()).await.unwrap();
-            client.shutdown().await.unwrap();
+        // The consumer must drain all 512 KiB so dd completes and drops the
+        // marker. If the consumer abandoned the pipe, dd dies on EPIPE and
+        // the marker never appears.
+        let wait = async {
+            loop {
+                if marker.exists() {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
         };
-        tokio::time::timeout(Duration::from_secs(10), write_all)
+        tokio::time::timeout(Duration::from_secs(15), wait)
             .await
-            .expect("consumer abandoned the pipe: write blocked/EPIPE within 10s");
+            .expect("consumer abandoned the pipe: dd never completed within 15s");
+
+        let _ = child.kill().await;
     }
 }
