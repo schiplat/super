@@ -70,6 +70,21 @@ pub async fn run(ctx: &Context) -> anyhow::Result<()> {
     let backend = CrosstermBackend::new(stdout);
     let mut terminal = Terminal::new(backend)?;
 
+    // Any error past this point must restore the terminal before bubbling up,
+    // or the user's shell stays in raw mode on the alternate screen.
+    let result = run_ui(&mut terminal, ctx).await;
+
+    // 4. Restore Terminal (always)
+    disable_raw_mode()?;
+    execute!(terminal.backend_mut(), LeaveAlternateScreen)?;
+    terminal.show_cursor()?;
+    result
+}
+
+async fn run_ui(
+    terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
+    ctx: &Context,
+) -> anyhow::Result<()> {
     // 2. Setup Data Channel
     let (tx, mut rx) = mpsc::channel::<Result<Vec<ProgramSummary>, String>>(10);
 
@@ -144,11 +159,6 @@ pub async fn run(ctx: &Context) -> anyhow::Result<()> {
             }
         }
     }
-
-    // 4. Restore Terminal
-    disable_raw_mode()?;
-    execute!(terminal.backend_mut(), LeaveAlternateScreen)?;
-    terminal.show_cursor()?;
 
     Ok(())
 }
