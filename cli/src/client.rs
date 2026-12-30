@@ -235,6 +235,13 @@ pub fn build_client(token: Option<&String>) -> anyhow::Result<reqwest::Client> {
     }
     let client = reqwest::Client::builder()
         .default_headers(headers)
+        // reqwest defaults to no total timeout: a wedged daemon (accepts TCP,
+        // never responds) would hang every CLI command forever. 120s bounds
+        // each API call while still covering legitimate long requests
+        // (batch two-phase restart waits up to 30s server-side);
+        // `wait_for_status` polls across calls with its own --timeout budget.
+        .timeout(Duration::from_secs(120))
+        .connect_timeout(Duration::from_secs(10))
         .build()?;
     Ok(client)
 }

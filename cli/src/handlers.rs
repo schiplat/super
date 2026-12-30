@@ -478,7 +478,14 @@ pub async fn handle_events(
         ("q", q),
     ] {
         if let Some(v) = val {
-            url.push_str(&format!("{}{}={}", if first { "?" } else { "&" }, key, v));
+            // `q`/`event_type` are user text: an unencoded `&`/`#` would turn
+            // one filter into two parameters (or truncate the query).
+            url.push_str(&format!(
+                "{}{}={}",
+                if first { "?" } else { "&" },
+                key,
+                percent_encode_component(&v)
+            ));
             first = false;
         }
     }
@@ -514,7 +521,7 @@ pub async fn handle_logs(
     if let Some(n) = tail {
         let mut url = format!("{}/api/v1/programs/{}/logs?tail={}", ctx.base_url, id, n);
         if let Some(s) = source {
-            url.push_str(&format!("&source={}", s));
+            url.push_str(&format!("&source={}", percent_encode_component(s)));
         }
         let resp = ctx.client.get(&url).send().await?;
         let status = resp.status();

@@ -219,7 +219,10 @@ impl EventDb {
         }
         sql.push_str(", id ");
         sql.push_str(dir);
-        if q.limit.is_some() {
+        // SQLite requires OFFSET to follow LIMIT: `?offset=50` without a
+        // limit is a syntax error (HTTP 500). Emit a default LIMIT when only
+        // the offset is requested so pagination composes either way.
+        if q.limit.is_some() || q.offset.is_some() {
             sql.push_str(" LIMIT ?");
         }
         if q.offset.is_some() {
@@ -249,8 +252,8 @@ impl EventDb {
         if let Some(text) = &q.q {
             qb = qb.bind(format!("%{}%", text));
         }
-        if let Some(lim) = q.limit {
-            qb = qb.bind(lim.min(MAX_EVENT_QUERY_LIMIT) as i64);
+        if q.limit.is_some() || q.offset.is_some() {
+            qb = qb.bind(q.limit.unwrap_or(MAX_EVENT_QUERY_LIMIT) as i64);
         }
         if let Some(off) = q.offset {
             qb = qb.bind(off as i64);

@@ -100,12 +100,15 @@ pub fn load_or_generate_ephemeral_auth_secret(super_root: &Path) -> anyhow::Resu
             return Ok(trimmed.to_string());
         }
         let secret = generate_secret();
-        std::fs::write(&path, &secret)?;
+        // Tighten the mode BEFORE writing: the pre-existing file may have been
+        // left group/world-readable by an earlier failed run, and the module
+        // invariant is that the secret never touches disk world-readable.
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
         }
+        std::fs::write(&path, &secret)?;
         return Ok(secret);
     }
 
