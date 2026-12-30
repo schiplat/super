@@ -89,3 +89,41 @@ fn health_restart_payload_serializes_retry_and_msg() {
     assert_eq!(env.get("SUPER_UPTIME_SECS").map(String::as_str), Some("9"));
     assert_eq!(env.get("SUPER_PID").map(String::as_str), Some("42"));
 }
+
+/// The webhook client must reject a redirect hop that lands on a blocked
+/// (link-local/metadata) address instead of following it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn webhook_client_rejects_redirect_to_metadata() {
+    use std::error::Error as _;
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut buf = [0u8; 1024];
+        let _ = stream.read(&mut buf);
+        let _ = stream.write_all(
+            b"HTTP/1.1 302 Found\r\nLocation: http://169.254.169.254/latest/meta-data/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        );
+    });
+
+    let client = webhook_client(5).expect("client");
+    let err = client
+        .post(format!("http://{addr}/hook"))
+        .body("{}")
+        .send()
+        .await
+        .expect_err("redirect to metadata must be rejected");
+    let mut chain = format!("{err}");
+    let mut src: Option<&(dyn std::error::Error + 'static)> = err.source();
+    while let Some(e) = src {
+        chain.push_str(" / ");
+        chain.push_str(&e.to_string());
+        src = e.source();
+    }
+    assert!(
+        chain.contains("redirect target rejected") || chain.contains("not allowed"),
+        "unexpected error chain: {chain}"
+    );
+    let _ = tokio::task::spawn_blocking(move || server.join().unwrap()).await;
+}

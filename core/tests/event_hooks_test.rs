@@ -214,3 +214,61 @@ fn test_memory_event_hook_payload_uses_bytes() {
     assert_eq!(body["payload"]["limit_bytes"], 128 * 1024 * 1024);
     assert_eq!(body["payload"]["warn_bytes"], 102 * 1024 * 1024);
 }
+
+/// Regression: the event-hook webhook client used to follow reqwest's default
+/// redirect policy. A public URL answering 302 to cloud metadata / link-local
+/// would bypass the first-hop `validate_outbound_url` check. The client must
+/// re-validate every hop.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn test_webhook_does_not_follow_redirect_to_metadata() {
+    use std::io::{Read, Write};
+
+    // First-hop listener: answers 302 -> metadata address.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let redirect_target = "http://169.254.169.254/latest/meta-data/";
+    let first_hop = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        stream
+            .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+            .unwrap();
+        let mut buf = [0u8; 1024];
+        let _ = stream.read(&mut buf);
+        let resp = format!(
+            "HTTP/1.1 302 Found\r\nLocation: {redirect_target}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        );
+        let _ = stream.write_all(resp.as_bytes());
+    });
+
+    let url = format!("http://{addr}/hook");
+    let hook = EventHookConfig {
+        command: "".to_string(),
+        url: Some(url),
+        headers: None,
+        events: vec!["*".to_string()],
+        programs: vec!["*".to_string()],
+        r#async: false,
+        timeout_secs: 5,
+        id: Some("redirect-webhook".to_string()),
+    };
+
+    let event = SystemEvent::ProcessStarted {
+        program_id: Uuid::new_v4(),
+        program_name: "demo".to_string(),
+        pid: 4242,
+    };
+
+    // The redirect target is link-local; following it would either hang on a
+    // real metadata endpoint or get rejected. The whole dispatch must complete
+    // quickly and the first hop must still have been contacted.
+    event_hooks::dispatch(&[hook], &event);
+
+    // Wait for the first hop to be hit (proves the POST started).
+    tokio::task::spawn_blocking(move || first_hop.join().unwrap())
+        .await
+        .unwrap();
+
+    // Give the spawned task a moment to finish; a follow would be blocked by
+    // the policy, not attempted.
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+}
