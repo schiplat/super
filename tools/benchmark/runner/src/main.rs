@@ -662,4 +662,3 @@ fn copy_logrotate_module(home: &Path) -> bool {
 #[cfg(test)]
 #[path = "tests/main_inject_pro_tests.rs"]
 mod inject_pro_tests;
-
