@@ -678,10 +678,12 @@ impl SettingsStore {
     /// Persist the changes replayed onto the CURRENT overrides (owner-only)
     /// and swap them in.
     pub fn commit(&self, prepared: &PreparedUpdate) -> anyhow::Result<()> {
-        let mut candidate: BTreeMap<String, Value> = {
-            // Re-merge under the lock: the candidate computed at prepare time
-            // is a stale snapshot; two concurrent PUTs touching different keys
-            // must both survive.
+        // Serialize the whole read-merge-write cycle: the candidate computed at
+        // prepare time is a stale snapshot, so two concurrent PUTs touching
+        // different keys must both survive — merging under the write lock (and
+        // only there) keeps the later commit from clobbering the earlier one.
+        let _guard = self.write_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let candidate: BTreeMap<String, Value> = {
             let current = self.overrides.read().unwrap_or_else(|e| e.into_inner());
             let mut merged = current.clone();
             for (key, val) in &prepared.normalized_changes {
@@ -693,7 +695,6 @@ impl SettingsStore {
             }
             merged
         };
-        let _guard = self.write_lock.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(parent) = self.store_path.parent()
             && !parent.as_os_str().is_empty()
         {
