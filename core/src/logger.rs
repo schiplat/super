@@ -99,6 +99,12 @@ pub fn spawn_log_consumer(
         let mut file_opt = None;
         #[allow(unused_assignments)]
         let mut current_size = 0;
+        // Effective driver for this consumer. When the log file cannot be set
+        // up, the consumer falls back to the Stdout driver instead of exiting:
+        // it is the sole reader of the child's pipe, so returning would close
+        // the read end and the child would die on EPIPE (or block forever on a
+        // full pipe) with every subsequent output line lost.
+        let mut driver = config.driver;
 
         let file_path = config.custom_path.clone().unwrap_or_else(|| {
             config
@@ -112,29 +118,46 @@ pub fn spawn_log_consumer(
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| format!("{}.{}", id, source.extension()));
 
-        if config.driver == LogDriver::File {
+        if driver == LogDriver::File {
             if let Some(parent) = file_path.parent() {
                 if let Err(e) = fs::create_dir_all(parent).await {
-                    tracing::error!("Failed to create log dir {:?}: {}", parent, e);
-                    return;
+                    tracing::error!(
+                        "Failed to create log dir {:?}: {} — falling back to the Stdout driver for '{}' so the child's output keeps flowing",
+                        parent,
+                        e,
+                        config.program_name
+                    );
+                    driver = LogDriver::Stdout;
                 }
             } else if let Err(e) = fs::create_dir_all(&config.log_dir).await {
-                tracing::error!("Failed to create log dir {:?}: {}", config.log_dir, e);
-                return;
+                tracing::error!(
+                    "Failed to create log dir {:?}: {} — falling back to the Stdout driver for '{}'",
+                    config.log_dir,
+                    e,
+                    config.program_name
+                );
+                driver = LogDriver::Stdout;
             }
-            match OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(&file_path)
-                .await
-            {
-                Ok(f) => {
-                    current_size = fs::metadata(&file_path).await.map(|m| m.len()).unwrap_or(0);
-                    file_opt = Some(f);
-                }
-                Err(e) => {
-                    tracing::error!("Failed to open log file {:?}: {}", file_path, e);
-                    return;
+            if driver == LogDriver::File {
+                match OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(&file_path)
+                    .await
+                {
+                    Ok(f) => {
+                        current_size = fs::metadata(&file_path).await.map(|m| m.len()).unwrap_or(0);
+                        file_opt = Some(f);
+                    }
+                    Err(e) => {
+                        tracing::error!(
+                            "Failed to open log file {:?}: {} — falling back to the Stdout driver for '{}'",
+                            file_path,
+                            e,
+                            config.program_name
+                        );
+                        driver = LogDriver::Stdout;
+                    }
                 }
             }
         }
@@ -250,7 +273,7 @@ pub fn spawn_log_consumer(
             // 8 KiB read's worth of lines; the rotation check moves here and
             // runs against the batch size.
             if !write_buf.is_empty() {
-                if config.driver == LogDriver::Stdout {
+                if driver == LogDriver::Stdout {
                     let _ = stdout_handle.write_all(write_buf.as_bytes()).await;
                 } else if let Some(file) = &mut file_opt {
                     if current_size + write_buf.len() as u64 > config.max_size {
@@ -298,7 +321,7 @@ pub fn spawn_log_consumer(
 
         // Final flush: drain the batch buffer (EOF tail line), then the file
         if !write_buf.is_empty() {
-            if config.driver == LogDriver::Stdout {
+            if driver == LogDriver::Stdout {
                 let _ = stdout_handle.write_all(write_buf.as_bytes()).await;
             } else if let Some(file) = &mut file_opt {
                 let _ = file.write_all(write_buf.as_bytes()).await;
@@ -512,5 +535,53 @@ pub async fn read_log_tail(
             Some(s)
         }
         Err(_) => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    /// Regression: when the log file cannot be set up (here: the log dir path
+    /// is occupied by a regular file so `create_dir_all` fails), the consumer
+    /// must keep draining the child's pipe instead of returning and closing
+    /// the read end. Otherwise the child would hit EPIPE (or block forever on
+    /// a full pipe) and lose every subsequent output line.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn consumer_survives_unopenable_log_file_and_keeps_draining() {
+        let dir = tempfile::tempdir().unwrap();
+        // Occupy the would-be log dir path with a regular file.
+        let blocked = dir.path().join("logs");
+        std::fs::write(&blocked, b"not a directory").unwrap();
+
+        let config = LogConfig {
+            log_dir: blocked.clone(),
+            max_size: 1024 * 1024,
+            backups: 1,
+            driver: LogDriver::File,
+            program_name: "piped".into(),
+            max_line_bytes: 8192,
+            timestamp: LogTimestamp::None,
+            custom_path: None,
+        };
+        let (tx, _rx) = tokio::sync::broadcast::channel(16);
+
+        // duplex(64): the writer side blocks once 64 bytes are unread, so any
+        // abandonment of the read end would surface as a stuck/failed write.
+        let (mut client, server) = tokio::io::duplex(64);
+        spawn_log_consumer(uuid::Uuid::new_v4(), LogSource::Stdout, server, config, tx);
+
+        // More than the duplex buffer (64 bytes): only completes if the
+        // consumer keeps reading (Stdout fallback drains continuously).
+        let payload = "x".repeat(512);
+        let write_all = async {
+            use tokio::io::AsyncWriteExt;
+            client.write_all(payload.as_bytes()).await.unwrap();
+            client.shutdown().await.unwrap();
+        };
+        tokio::time::timeout(Duration::from_secs(10), write_all)
+            .await
+            .expect("consumer abandoned the pipe: write blocked/EPIPE within 10s");
     }
 }
