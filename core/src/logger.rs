@@ -278,7 +278,24 @@ pub fn spawn_log_consumer(
                 } else if let Some(file) = &mut file_opt {
                     if current_size + write_buf.len() as u64 > config.max_size {
                         let _ = file.flush().await;
-                        if let Err(e) = rotate_logs(&rotate_dir, &rotate_name, config.backups).await
+                        if config.backups == 0 {
+                            // Supervisord `backups=0` semantics: keep no old
+                            // copies — the active file is truncated at
+                            // rotation. Skipping rotation entirely (the old
+                            // behavior) reset the size counter while the file
+                            // kept growing without bound.
+                            match file.set_len(0).await {
+                                Ok(()) => current_size = 0,
+                                Err(e) => {
+                                    tracing::error!(
+                                        "Log truncation failed for {}: {}",
+                                        rotate_name,
+                                        e
+                                    );
+                                }
+                            }
+                        } else if let Err(e) =
+                            rotate_logs(&rotate_dir, &rotate_name, config.backups).await
                         {
                             tracing::error!("Log rotation failed for {}: {}", rotate_name, e);
                         } else {
@@ -601,5 +618,53 @@ mod tests {
             .expect("consumer abandoned the pipe: dd never completed within 15s");
 
         let _ = child.kill().await;
+    }
+
+    /// Regression: `max_backups = 0` must truncate the active log at the size
+    /// threshold (supervisord semantics) instead of silently skipping
+    /// rotation. The old no-op rotate reset the size counter while the file
+    /// kept growing without bound.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn zero_backups_truncates_instead_of_unbounded_growth() {
+        let dir = tempfile::tempdir().unwrap();
+        let log_path = dir.path().join("chatty.out");
+        let config = LogConfig {
+            log_dir: dir.path().to_path_buf(),
+            max_size: 128,
+            backups: 0,
+            driver: LogDriver::File,
+            program_name: "chatty".into(),
+            max_line_bytes: 8192,
+            timestamp: LogTimestamp::None,
+            custom_path: Some(log_path.clone()),
+        };
+        let (tx, _rx) = tokio::sync::broadcast::channel::<WsMessage>(16);
+
+        let (mut client, server) = tokio::io::duplex(1024);
+        spawn_log_consumer(uuid::Uuid::new_v4(), LogSource::Stdout, server, config, tx);
+
+        // 64 KiB against a 128-byte threshold: without truncation the file
+        // ends up at the full 64 KiB; with truncation it stays bounded.
+        let payload = "y".repeat(64 * 1024);
+        {
+            use tokio::io::AsyncWriteExt;
+            client.write_all(payload.as_bytes()).await.unwrap();
+            client.shutdown().await.unwrap();
+        }
+        // Give the consumer a moment to flush the EOF tail.
+        tokio::time::sleep(Duration::from_millis(300)).await;
+
+        // Steady state: the size counter resets after truncation, so at most
+        // two 8 KiB read chunks can sit in the file between truncations.
+        let size = std::fs::metadata(&log_path).unwrap().len();
+        assert!(
+            size <= 128 + 2 * 8192,
+            "log grew unbounded with backups=0: {size} bytes (expected <= {})",
+            128 + 2 * 8192
+        );
+        assert!(
+            (size as usize) < payload.len(),
+            "file holds the full payload ({size} bytes) — truncation never ran"
+        );
     }
 }
