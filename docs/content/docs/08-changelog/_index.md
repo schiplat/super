@@ -17,6 +17,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.10.3] - 2026-12-30
+
+### Fixed
+
+- **Manager actor hardening.** `jitter_sec` was unvalidated and could panic `chrono::Duration::seconds()` inside the unsupervised manager actor — one API call could kill the whole control plane (API/cron/restarts/health all dead while children ran unsupervised). Bounded by `MAX_JITTER_SEC`, clamped defensively in the scheduler, and the actor loop now catches per-command panics instead of dying. ([670760f](https://github.com/schiplat/super/commit/670760f))
+- **cron `on_overlap=kill` false Fatal.** The overlap-kill path never marked the killed instance as stopping, so a signal-killed run fell into the failure branch and emitted `process_fatal` on every replacement. Now an intentional stop with SIGKILL escalation. ([184c5ee](https://github.com/schiplat/super/commit/184c5ee))
+- **OTA `restart_policy=immediate` stall.** Only a bare SIGTERM to the main PID was sent (not the process group) with no escalation — a TERM-ignoring process stalled the upgrade forever. Now signals the group and arms the stopsecs SIGKILL watchdog. ([a707eb9](https://github.com/schiplat/super/commit/a707eb9))
+- **Event webhook redirect bypass.** The webhook client followed reqwest's default redirects, so a public hook URL answering 302 to loopback/cloud metadata bypassed the first-hop URL policy and leaked the full event payload. Every hop is now re-validated. ([dd35991](https://github.com/schiplat/super/commit/dd35991))
+- **Log consumer pipe abandonment.** When the log file couldn't be opened, the consumer returned and closed the read end — children died on EPIPE (Rust children run with SIGPIPE ignored) or blocked forever, losing all output. Falls back to the Stdout driver. ([083f550](https://github.com/schiplat/super/commit/083f550))
+- **`max_backups=0` unbounded log growth.** Rotation was a no-op that still reset the size counter. Now truncates the active file at the threshold (supervisord semantics). ([67f484d](https://github.com/schiplat/super/commit/67f484d))
+- **Audit writer throughput / executor pinning.** Per-record fsync made the drain rate disk-bound, and `log_critical` spun on a tokio worker for up to 2s — an auth-failure storm could stall the whole API. Batched fsync and the critical-log retry now yields the worker. ([58b56c7](https://github.com/schiplat/super/commit/58b56c7))
+- **Supervisor import fixes.** `%(here)s` collapsed to an empty prefix on bare filenames and log-file placeholders were never expanded; duplicate INI sections/keys now warn instead of silently diverging; `%(ENV_…)` expansion no longer loops forever. ([be83e72](https://github.com/schiplat/super/commit/be83e72), [b124292](https://github.com/schiplat/super/commit/b124292))
+- **CLI batch exit codes.** Batch commands reported exit 0 even when the daemon rejected every target. ([6078ef3](https://github.com/schiplat/super/commit/6078ef3))
+- **CLI `--wait` false timeout.** One-shot programs that started and exited cleanly were reported as timeouts; the exit event now classifies the outcome (expected code = confirmed, unexpected = fast failure). ([f4c1f84](https://github.com/schiplat/super/commit/f4c1f84))
+- **Auth/SSO.** RP-logout hint cookie Max-Age used the absolute token expiry (cookie persisted ~56 years); SIGHUP with a broken auth.db killed the daemon (unconditional handler now); settings concurrent PUTs no longer lose updates; corrupt `events.db` no longer aborts startup (quarantined and recreated); crash-backoff shift overflow capped. ([12fe237](https://github.com/schiplat/super/commit/12fe237))
+- **Security.** `resolve_confined_log_path` created directories for rejected out-of-log_dir paths before validation; branding logo served with CSP sandbox; auth_secret rewrite tightens mode before write. ([c1ecd25](https://github.com/schiplat/super/commit/c1ecd25), [83f7a81](https://github.com/schiplat/super/commit/83f7a81))
+- **CLI bounded timeouts & query encoding.** The HTTP client had no request timeout (wedged daemon hung every command); `--q`/`--source` values were interpolated unencoded. ([a9c6abd](https://github.com/schiplat/super/commit/a9c6abd))
+- **Events API pagination.** `OFFSET` without `LIMIT` assembled invalid SQLite (500). ([a9c6abd](https://github.com/schiplat/super/commit/a9c6abd))
+- **License verification.** Signing-cert expiry now gates issuance only — perpetual licenses verify after cert rotation instead of failing fleet-wide. ([607d416](https://github.com/schiplat/super/commit/607d416))
+- **Dashboard.** Unified narrow scrollbars on every surface including the Monaco editor (/stacks); bottom clearance for fixed-height pages. ([2698858](https://github.com/schiplat/super/commit/2698858), [964e92f](https://github.com/schiplat/super/commit/964e92f))
+
+### Changed
+
+- **Tests live in dedicated directories.** All unit tests moved out of production source files into per-crate `src/tests/` directories (17 inline blocks + sibling files in core/cli/common, 11 + 13 in manager, 7 + 1 in pro). Pure move, no behavior change. ([2d14574](https://github.com/schiplat/super/commit/2d14574))
+
 ## [1.10.2] - 2026-12-28
 
 ### Performance
