@@ -337,16 +337,22 @@ fn validate_key_cert(cert: &KeyCert, root_kid: &str) -> anyhow::Result<Verifying
         anyhow::bail!("{}", unknown_root_message(&cert.root_kid));
     }
 
-    validate_key_cert_time(cert)?;
-
+    // Time validity is NOT enforced here: this path also serves runtime
+    // license verification, where an already-issued license must not fail
+    // merely because its certificate aged out (licenses outlive certs —
+    // standard offline-license practice). Issuance-side consumers
+    // (`verify_signed_key_cert` → Manager import/attach, super-keytool sign)
+    // call `validate_key_cert_time` explicitly so an expired or not-yet-valid
+    // certificate never signs a new license.
     Ok(signing_key)
 }
 
 /// Validate the certificate's validity window against the local clock.
 ///
-/// Runtime verification and issuance both call this: a certificate that is
-/// expired (or not yet valid) must never sign a new license, and an already
-/// issued license must not fail merely because its certificate aged out.
+/// Issuance-side only (Manager cert import/attach, super-keytool sign): an
+/// expired or not-yet-valid certificate must never sign a new license.
+/// Runtime license verification deliberately skips this — see
+/// `validate_key_cert`.
 pub fn validate_key_cert_time(cert: &KeyCert) -> anyhow::Result<()> {
     let now = current_unix_secs()?;
     if cert.not_before != 0 && now.saturating_add(CERT_CLOCK_SKEW_SECS) < cert.not_before {
@@ -414,7 +420,11 @@ pub fn parse_signed_key_cert_unverified(signed: &SignedKeyCert) -> anyhow::Resul
 /// Manager calls this before storing/using a certificate.
 pub fn verify_signed_key_cert(signed: &SignedKeyCert) -> anyhow::Result<KeyCert> {
     let root = root_verifying_key()?;
-    verify_signed_key_cert_with_root(signed, &root).map(|(cert, _)| cert)
+    let cert = verify_signed_key_cert_with_root(signed, &root).map(|(cert, _)| cert)?;
+    // Issuance/import boundary: reject expired or not-yet-valid certificates
+    // here rather than at every later license verification.
+    validate_key_cert_time(&cert)?;
+    Ok(cert)
 }
 
 fn verify_signature_with_root(

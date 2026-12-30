@@ -167,8 +167,11 @@ fn wrong_product_is_rejected() {
     assert!(err.contains("not Super Pro"), "{err}");
 }
 
+/// An expired certificate must NOT fail runtime verification: an already
+/// issued license outlives its signing certificate (standard offline-license
+/// practice; see `validate_key_cert`). Only the license's own expiry applies.
 #[test]
-fn expired_certificate_is_rejected() {
+fn expired_certificate_does_not_break_runtime_verification() {
     let root = random_key();
     let signing = random_key();
     let kid = kid_for_public_bytes(&signing.verifying_key().to_bytes());
@@ -180,14 +183,13 @@ fn expired_certificate_is_rejected() {
         0,
         now().saturating_sub(10_000),
     );
-    let err = verify_license_with_root(&encode(&container), &root.verifying_key())
-        .unwrap_err()
-        .to_string();
-    assert!(err.contains("expired"), "{err}");
+    let claims = verify_license_with_root(&encode(&container), &root.verifying_key())
+        .expect("runtime verification must ignore signing-cert expiry");
+    assert_eq!(claims.product_id.as_deref(), Some("super-pro"));
 }
 
 #[test]
-fn not_yet_valid_certificate_is_rejected() {
+fn not_yet_valid_certificate_does_not_break_runtime_verification() {
     let root = random_key();
     let signing = random_key();
     let kid = kid_for_public_bytes(&signing.verifying_key().to_bytes());
@@ -199,9 +201,55 @@ fn not_yet_valid_certificate_is_rejected() {
         now().saturating_add(10_000),
         0,
     );
-    let err = verify_license_with_root(&encode(&container), &root.verifying_key())
-        .unwrap_err()
-        .to_string();
+    verify_license_with_root(&encode(&container), &root.verifying_key())
+        .expect("runtime verification must ignore signing-cert not_before");
+}
+
+/// The issuance/import boundary must still reject expired and not-yet-valid
+/// certificates: an aged-out certificate must never sign a new license.
+#[test]
+fn issuance_side_rejects_expired_certificate() {
+    use crate::license::SignedKeyCert;
+    let root = random_key();
+    let signing = random_key();
+    let (cert_bytes, cert_signature) = cert_signed_by(
+        &root,
+        &signing,
+        "super-pro",
+        0,
+        now().saturating_sub(10_000),
+    );
+    let signed = SignedKeyCert {
+        cert: BASE64.encode(cert_bytes),
+        cert_signature: BASE64.encode(cert_signature),
+    };
+    // The structural/runtime path accepts it (no time check), but the
+    // issuance-side time gate must refuse it.
+    let (cert, _) = verify_signed_key_cert_with_root(&signed, &root.verifying_key())
+        .expect("runtime path must ignore cert expiry");
+    let err = validate_key_cert_time(&cert).unwrap_err().to_string();
+    assert!(err.contains("expired"), "{err}");
+}
+
+#[test]
+fn issuance_side_rejects_not_yet_valid_certificate() {
+    use crate::license::SignedKeyCert;
+    let root = random_key();
+    let signing = random_key();
+    let (cert_bytes, cert_signature) = cert_signed_by(
+        &root,
+        &signing,
+        "super-pro",
+        now().saturating_add(10_000),
+        0,
+    );
+    let signed = SignedKeyCert {
+        cert: BASE64.encode(cert_bytes),
+        cert_signature: BASE64.encode(cert_signature),
+    };
+    let (cert, _) = verify_signed_key_cert_with_root(&signed, &root.verifying_key())
+        .expect("runtime path must ignore cert not_before");
+    let err = validate_key_cert_time(&cert).unwrap_err().to_string();
     assert!(err.contains("not valid yet"), "{err}");
 }
 
