@@ -309,6 +309,21 @@
     border: 2px solid transparent;
   }
   ::-webkit-scrollbar-thumb:hover { @apply bg-muted-foreground/40; }
+  /* Monaco draws its own scrollbars (StackEditor YAML); style its slider to
+     match the unified look — the global rules above can't reach it. */
+  .monaco-editor .scrollbar > .slider {
+    border-radius: 9999px;
+    background: hsl(var(--muted-foreground) / 0.25);
+  }
+  .monaco-editor .scrollbar > .slider:hover {
+    background: hsl(var(--muted-foreground) / 0.4);
+  }
+  .monaco-editor .scrollbar.vertical > .slider {
+    width: 6px !important;
+  }
+  .monaco-editor .scrollbar.horizontal > .slider {
+    height: 6px !important;
+  }
 
   .tabular-nums { font-feature-settings: "tnum"; font-variant-numeric: tabular-nums; }
   html, body, #app { height: 100%; width: 100%; margin: 0; overflow: hidden; }

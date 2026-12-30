@@ -298,7 +298,15 @@ async function confirmPruneApply() {
           scrollBeyondLastLine: false,
           tabSize: 2,
           padding: { top: 20, bottom: 20 },
-          readOnly: !canApply
+          readOnly: !canApply,
+          // Monaco self-draws its scrollbars (native CSS rules don't apply):
+          // match the app-wide slim look instead of the chunky 14px default.
+          scrollbar: {
+            verticalScrollbarSize: 8,
+            horizontalScrollbarSize: 8,
+            useShadows: false
+          },
+          overviewRulerBorder: false
         }"
         class="h-full w-full"
       />
