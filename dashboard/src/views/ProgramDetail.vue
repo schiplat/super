@@ -37,7 +37,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="flex h-[calc(100vh-5rem)] flex-col">
+  <div class="flex h-[calc(100vh-7rem)] flex-col">
     <PageBreadcrumb :items="breadcrumb" class="shrink-0" />
     <div class="min-h-0 flex-1">
       <ProcessDetailDrawer
