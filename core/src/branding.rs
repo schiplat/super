@@ -131,17 +131,29 @@ fn now_secs() -> u64 {
 async fn get_logo(State(state): State<AppState>) -> Response {
     match read_logo(&state.branding_dir) {
         Some((path, content_type)) => match std::fs::read(&path) {
-            Ok(bytes) => (
-                StatusCode::OK,
-                [
-                    (header::CONTENT_TYPE, content_type),
-                    // Tiny local file; skip caching so an upload shows up
-                    // without a cache-busting dance.
-                    (header::CACHE_CONTROL, "no-store".to_string()),
-                ],
-                bytes,
-            )
-                .into_response(),
+            Ok(bytes) => {
+                // The route is auth-exempt (plain <img> in the sidebar) and
+                // /api/* bypasses the UI security-headers middleware, so an
+                // SVG here is executable script on the API origin if a
+                // browser navigates directly. Sandbox it: the logo renders in
+                // <img>, scripts and same-origin access are never needed.
+                let csp = match content_type.as_str() {
+                    "image/svg+xml" => "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+                    _ => "default-src 'none'; sandbox",
+                };
+                (
+                    StatusCode::OK,
+                    [
+                        (header::CONTENT_TYPE, content_type),
+                        // Tiny local file; skip caching so an upload shows up
+                        // without a cache-busting dance.
+                        (header::CACHE_CONTROL, "no-store".to_string()),
+                        (header::CONTENT_SECURITY_POLICY, csp.to_string()),
+                    ],
+                    bytes,
+                )
+                    .into_response()
+            }
             Err(_) => logo_not_found(),
         },
         None => logo_not_found(),

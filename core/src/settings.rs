@@ -457,6 +457,11 @@ pub struct PreparedUpdate {
     pub config: ServerConfig,
     pub overrides: BTreeMap<String, Value>,
     pub changes: Vec<SettingChange>,
+    /// Normalized changes to replay at commit time (`Value::Null` = reset).
+    /// commit() re-applies these onto the CURRENT overrides under the write
+    /// lock so a concurrent PUT between prepare and commit cannot have its
+    /// keys silently dropped by a wholesale candidate replacement.
+    pub normalized_changes: BTreeMap<String, Value>,
 }
 
 // --------------------------------------------------------------- persistence
@@ -626,15 +631,18 @@ impl SettingsStore {
             .unwrap_or_else(|e| e.into_inner())
             .clone();
         let mut candidate = current.clone();
+        let mut normalized_changes = BTreeMap::new();
         for (key, raw) in changes {
             let Some(def) = find_def(key) else {
                 bail!("unknown setting '{key}'");
             };
             if raw.is_null() {
                 candidate.remove(key);
+                normalized_changes.insert(key.clone(), Value::Null);
             } else {
                 let normalized = normalize_value(def, raw)?;
-                candidate.insert(key.clone(), normalized);
+                candidate.insert(key.clone(), normalized.clone());
+                normalized_changes.insert(key.clone(), normalized);
             }
         }
         let old_config = self.effective_with(&current);
@@ -663,12 +671,30 @@ impl SettingsStore {
             config,
             overrides: candidate,
             changes: changes_out,
+            normalized_changes,
         })
     }
 
-    /// Persist the candidate overrides atomically (owner-only) and swap them in.
-    pub fn commit(&self, candidate: BTreeMap<String, Value>) -> anyhow::Result<()> {
+    /// Persist the changes replayed onto the CURRENT overrides (owner-only)
+    /// and swap them in.
+    pub fn commit(&self, prepared: &PreparedUpdate) -> anyhow::Result<()> {
+        // Serialize the whole read-merge-write cycle: the candidate computed at
+        // prepare time is a stale snapshot, so two concurrent PUTs touching
+        // different keys must both survive — merging under the write lock (and
+        // only there) keeps the later commit from clobbering the earlier one.
         let _guard = self.write_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let candidate: BTreeMap<String, Value> = {
+            let current = self.overrides.read().unwrap_or_else(|e| e.into_inner());
+            let mut merged = current.clone();
+            for (key, val) in &prepared.normalized_changes {
+                if val.is_null() {
+                    merged.remove(key);
+                } else {
+                    merged.insert(key.clone(), val.clone());
+                }
+            }
+            merged
+        };
         if let Some(parent) = self.store_path.parent()
             && !parent.as_os_str().is_empty()
         {
@@ -904,7 +930,7 @@ pub async fn update(
         reload_log_level(&new_log_level)
             .with_context(|| format!("apply log level '{new_log_level}'"))?;
     }
-    if let Err(e) = store.commit(prepared.overrides.clone()) {
+    if let Err(e) = store.commit(&prepared) {
         if log_changed {
             let _ = reload_log_level(&old_log_level);
         }
@@ -1004,7 +1030,7 @@ mod tests {
         let prepared = store.prepare_update(&changes).unwrap();
         assert_eq!(prepared.config.logging.log_level, "debug");
         assert_eq!(prepared.config.audit.retention_days, 30);
-        store.commit(prepared.overrides).unwrap();
+        store.commit(&prepared).unwrap();
 
         let after = store.describe();
         let log = after
@@ -1021,7 +1047,7 @@ mod tests {
         let prepared = store.prepare_update(&reset).unwrap();
         assert!(prepared.changes[0].reset);
         assert_eq!(prepared.changes[0].new, json!(90));
-        store.commit(prepared.overrides).unwrap();
+        store.commit(&prepared).unwrap();
         let after_reset = store.describe();
         let retention = after_reset
             .settings
@@ -1155,7 +1181,7 @@ mod tests {
         let mut changes = BTreeMap::new();
         changes.insert("audit.retention_days".to_string(), json!(12));
         let prepared = store.prepare_update(&changes).unwrap();
-        store.commit(prepared.overrides).unwrap();
+        store.commit(&prepared).unwrap();
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;

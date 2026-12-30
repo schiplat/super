@@ -23,6 +23,7 @@ use common::{
     validate_depends_on_refs, validate_signal_restart_requires_health_probe,
     validate_update_program_request, with_program_location,
 };
+use futures_util::FutureExt;
 use glob::glob;
 use nix::sys::signal::Signal;
 use std::collections::{HashMap, HashSet};
@@ -511,9 +512,25 @@ impl Manager {
             }
         }
 
-        // Main message loop
+        // Main message loop. A panic inside one command must not kill the
+        // whole actor (that would leave every API caller erroring and stop
+        // cron/health/restarts with all children unsupervised): catch it,
+        // log, and keep serving.
         while let Some(cmd) = self.rx.recv().await {
-            self.handle_command(cmd).await;
+            match std::panic::AssertUnwindSafe(self.handle_command(cmd))
+                .catch_unwind()
+                .await
+            {
+                Ok(()) => {}
+                Err(payload) => {
+                    let detail = payload
+                        .downcast_ref::<&str>()
+                        .map(|s| s.to_string())
+                        .or_else(|| payload.downcast_ref::<String>().cloned())
+                        .unwrap_or_else(|| "<non-string panic payload>".to_string());
+                    tracing::error!("Manager command panicked (actor kept alive): {}", detail);
+                }
+            }
         }
         tracing::info!("Manager Loop exited.");
     }
@@ -1042,7 +1059,24 @@ impl Manager {
                                     "Cron job {} is running at max_concurrent={max_concurrent}; terminating oldest run for the new one.",
                                     name
                                 );
-                                let _ = self.apply_signal_oldest(t.id, Signal::SIGTERM);
+                                // Mark the oldest instance `stopping` (so its exit
+                                // is a clean intentional stop, not a crash/Fatal)
+                                // and escalate to SIGKILL after stopsecs.
+                                if let Some(oldest) =
+                                    self.registry.get_running(&t.id).map(|s| s.pid)
+                                    && let Err(e) = self.controller.stop_instance_graceful(
+                                        &mut self.registry,
+                                        t.id,
+                                        oldest,
+                                    )
+                                {
+                                    tracing::warn!(
+                                        "Cron overlap kill failed for {} (PID {}): {}",
+                                        name,
+                                        oldest,
+                                        e
+                                    );
+                                }
                                 continue;
                             }
                         }
@@ -1237,24 +1271,6 @@ impl Manager {
                 .map_err(|e| anyhow::anyhow!("Failed to signal program {}: {}", id, e))?;
         }
         Ok(())
-    }
-
-    /// Send a signal to the oldest running instance only. Used by the cron
-    /// `on_overlap = kill` policy, which must free a single `max_concurrent`
-    /// slot for the new firing rather than terminate every instance.
-    fn apply_signal_oldest(&self, id: Uuid, signal: Signal) -> anyhow::Result<()> {
-        let Some(state) = self.registry.get_running(&id) else {
-            return Err(anyhow::anyhow!("Program is not running"));
-        };
-        tracing::info!(
-            "Sending signal {:?} to program {} oldest instance (PGID: {})",
-            signal,
-            id,
-            state.pid
-        );
-        // Negative PID targets the process group
-        nix::sys::signal::kill(nix::unistd::Pid::from_raw(-(state.pid as i32)), signal)
-            .map_err(|e| anyhow::anyhow!("Failed to signal program {}: {}", id, e))
     }
 
     //
@@ -1710,12 +1726,32 @@ impl Manager {
                 tracing::info!(
                     "Restarting process to load new binary (restart_policy=immediate)..."
                 );
-                if let Some(state) = self.registry.get_running_mut(&id) {
+                let restart_pid = self.registry.get_running_mut(&id).map(|state| {
                     state.restart_requested = true;
+                    state.pid
+                });
+                if let Some(target_pid) = restart_pid {
+                    // Target the process group (negative PID), matching every
+                    // other stop/restart path, and arm the SIGKILL escalation:
+                    // a process that ignores SIGTERM would otherwise stall the
+                    // OTA forever — `handle_ota_verify_timeout` skips
+                    // `restart_requested` instances, so nothing else would
+                    // ever force it down.
                     let _ = nix::sys::signal::kill(
-                        nix::unistd::Pid::from_raw(state.pid as i32),
+                        nix::unistd::Pid::from_raw(-(target_pid as i32)),
                         Signal::SIGTERM,
                     );
+                    let tx = self.tx_self.clone();
+                    let timeout_sec = self.controller.stop_timeout(&self.registry, id);
+                    tokio::spawn(async move {
+                        tokio::time::sleep(Duration::from_secs(timeout_sec)).await;
+                        let _ = tx
+                            .send(Command::CheckTimeoutKill {
+                                id,
+                                target_pids: vec![target_pid],
+                            })
+                            .await;
+                    });
                 } else if held_stopped {
                     tracing::info!(
                         "OTA immediate for {}: program is held-stopped; new binary activates on the next explicit start",
@@ -2357,7 +2393,11 @@ impl Manager {
             // B. Retries remaining -> backoff
             self.registry.restarting.insert(id);
             // Exponential backoff: 1s, 2s, 4s, ... max 60s
-            let delay_sec = std::cmp::min(1 << (retry_count_to_use.saturating_sub(1)), 60);
+            // Cap the shift: retry_limit is an unvalidated u32, and
+            // 1 << (retry - 1) overflows (panic in debug) for retry > 64
+            // while the delay is clamped to 60s anyway.
+            let delay_sec =
+                std::cmp::min(1u64 << (retry_count_to_use.saturating_sub(1).min(6)), 60);
             tracing::warn!(
                 "Program {} crashed. Backoff {}s (Retry {})",
                 id,

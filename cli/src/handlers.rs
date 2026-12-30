@@ -237,6 +237,29 @@ pub async fn handle_batch_action(
 
     // 3. Send single request
     let url = format!("{}/api/v1/programs/batch", ctx.base_url);
+    // Exit-event watermarks (daemon clock) for the programs we are about to
+    // act on: an exit recorded before this action must not be mistaken for its
+    // outcome. Only needed when `--wait` will verify a start/restart outcome.
+    // Reuses the IDs already resolved above (`old_pids` is keyed by every
+    // previewed program; `req.target_ids` covers the single-target path).
+    let mut exit_baselines: std::collections::HashMap<uuid::Uuid, client::ExitBaseline> =
+        std::collections::HashMap::new();
+    if wait && !matches!(req.action, BatchAction::Stop { .. } | BatchAction::Remove) {
+        let mut ids: Vec<uuid::Uuid> = old_pids.keys().copied().collect();
+        if let Some(target_ids) = &req.target_ids {
+            for id in target_ids {
+                if !old_pids.contains_key(id) {
+                    ids.push(*id);
+                }
+            }
+        }
+        for id in ids {
+            exit_baselines.insert(
+                id,
+                client::capture_exit_baseline(&ctx.client, &ctx.base_url, id).await,
+            );
+        }
+    }
     let resp = ctx.client.post(&url).json(&req).send().await?;
 
     let status = resp.status();
@@ -259,22 +282,27 @@ pub async fn handle_batch_action(
         result.failed.len()
     );
 
+    let failed_count = result.failed.len();
+    let total_count = result.affected.len() + failed_count;
+    let failed_detail: Vec<String> = result
+        .failed
+        .iter()
+        .map(|(id, err)| format!("{id}: {err}"))
+        .collect();
+    let affected_ids = result.affected;
+
     // 5. Wait for status change. The caller asked `--wait`/`--wait-healthy`
     //    for confirmation that the target state was reached, so a program that
     //    never gets there (timeout, crash, backoff, lost daemon) fails the
     //    command instead of printing a warning and exiting 0 — the scripted
     //    path must not proceed on an unconfirmed state (mirror of
     //    `super reload --wait`'s readiness timeout).
-    if wait && !result.affected.is_empty() {
-        // Remove does not need wait; no wait target means nothing to verify.
-        let Some(target_state) = wait_target else {
-            return Ok(());
-        };
-        if matches!(req.action, BatchAction::Remove) {
-            return Ok(());
-        }
-
-        let affected_count = result.affected.len();
+    if wait
+        && !affected_ids.is_empty()
+        && !matches!(req.action, BatchAction::Remove)
+        && let Some(target_state) = wait_target
+    {
+        let affected_count = affected_ids.len();
         println!(
             "Waiting for {} programs to reach target state...",
             affected_count
@@ -283,7 +311,11 @@ pub async fn handle_batch_action(
         let mut verified = 0usize;
         let mut failures: Vec<String> = Vec::new();
 
-        for id in result.affected {
+        for id in affected_ids {
+            let baseline = exit_baselines
+                .get(&id)
+                .copied()
+                .unwrap_or(client::ExitBaseline::Unknown);
             // Require PID change first on restart, then optionally Healthy, so a
             // wait cannot false-confirm on the still-Healthy old process.
             if matches!(req.action, BatchAction::Restart) {
@@ -294,6 +326,7 @@ pub async fn handle_batch_action(
                     id,
                     WaitTarget::Restarted(old_pid),
                     timeout_sec,
+                    baseline,
                 )
                 .await
                 {
@@ -307,6 +340,7 @@ pub async fn handle_batch_action(
                         id,
                         WaitTarget::Healthy,
                         timeout_sec,
+                        baseline,
                     )
                     .await
                 {
@@ -317,8 +351,15 @@ pub async fn handle_batch_action(
                 continue;
             }
 
-            match client::wait_for_status(&ctx.client, &ctx.base_url, id, target_state, timeout_sec)
-                .await
+            match client::wait_for_status(
+                &ctx.client,
+                &ctx.base_url,
+                id,
+                target_state,
+                timeout_sec,
+                baseline,
+            )
+            .await
             {
                 Ok(()) => verified += 1,
                 Err(e) => failures.push(format!("{id}: {e}")),
@@ -341,6 +382,17 @@ pub async fn handle_batch_action(
                 timeout_sec
             ));
         }
+    }
+
+    // The daemon reported per-program failures: exit non-zero so scripts do
+    // not treat a partially (or fully) failed batch as success.
+    if failed_count > 0 {
+        return Err(anyhow::anyhow!(
+            "{} of {} program(s) failed: {}",
+            failed_count,
+            total_count,
+            failed_detail.join("; ")
+        ));
     }
 
     Ok(())
@@ -426,7 +478,14 @@ pub async fn handle_events(
         ("q", q),
     ] {
         if let Some(v) = val {
-            url.push_str(&format!("{}{}={}", if first { "?" } else { "&" }, key, v));
+            // `q`/`event_type` are user text: an unencoded `&`/`#` would turn
+            // one filter into two parameters (or truncate the query).
+            url.push_str(&format!(
+                "{}{}={}",
+                if first { "?" } else { "&" },
+                key,
+                percent_encode_component(&v)
+            ));
             first = false;
         }
     }
@@ -462,7 +521,7 @@ pub async fn handle_logs(
     if let Some(n) = tail {
         let mut url = format!("{}/api/v1/programs/{}/logs?tail={}", ctx.base_url, id, n);
         if let Some(s) = source {
-            url.push_str(&format!("&source={}", s));
+            url.push_str(&format!("&source={}", percent_encode_component(s)));
         }
         let resp = ctx.client.get(&url).send().await?;
         let status = resp.status();

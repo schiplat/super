@@ -160,16 +160,51 @@ impl AuditLog {
                 let Some(mut writer) = Writer::new(config, writer_limits) else {
                     return;
                 };
-                while let Ok(msg) = rx.recv() {
-                    match msg {
-                        Msg::Line {
-                            record,
-                            legacy,
-                            critical,
-                        } => writer.write(record, legacy, critical),
-                        Msg::Flush(ack) => {
-                            let _ = ack.send(());
+                // Batched drain: take everything already queued, write the
+                // lines, then fsync once if any of them was critical. A
+                // per-record fsync made the drain rate disk-latency-bound, so
+                // an auth-failure storm could fill the queue and stall every
+                // caller that emits a critical record.
+                while let Ok(first) = rx.recv() {
+                    let mut batch = vec![first];
+                    let mut disconnected = false;
+                    while batch.len() < 512 {
+                        match rx.try_recv() {
+                            Ok(msg) => batch.push(msg),
+                            Err(mpsc::TryRecvError::Empty) => break,
+                            Err(mpsc::TryRecvError::Disconnected) => {
+                                disconnected = true;
+                                break;
+                            }
                         }
+                    }
+                    let mut pending_critical = false;
+                    let mut acks = Vec::new();
+                    for msg in batch {
+                        match msg {
+                            Msg::Line {
+                                record,
+                                legacy,
+                                critical,
+                            } => {
+                                writer.write(record, legacy);
+                                pending_critical |= critical;
+                            }
+                            Msg::Flush(ack) => acks.push(ack),
+                        }
+                    }
+                    // `flush()` promises every record enqueued before the call
+                    // is on disk; a critical line also waits for fsync.
+                    if pending_critical || !acks.is_empty() {
+                        writer.sync();
+                    }
+                    // Acks go out only after the batch (and its fsync) is
+                    // done, so a Flush covers every line enqueued before it.
+                    for ack in acks {
+                        let _ = ack.send(());
+                    }
+                    if disconnected {
+                        break;
                     }
                 }
             });
@@ -197,6 +232,10 @@ impl AuditLog {
     /// Enqueue a critical record: waits up to 2s for queue space and is
     /// fsynced by the writer, so security/domain events survive a slow disk
     /// and are not silently dropped.
+    ///
+    /// Called from async request handlers (auth failure/throttle audits), so
+    /// the wait yields the worker thread instead of pinning it: a full queue
+    /// during a brute-force storm must not stall every other request.
     pub fn log_critical(&self, record: Value, legacy: Option<String>) {
         let deadline = Instant::now() + Duration::from_secs(2);
         let mut msg = Msg::Line {
@@ -213,7 +252,7 @@ impl AuditLog {
                         return;
                     }
                     msg = returned;
-                    thread::sleep(Duration::from_millis(5));
+                    wait_off_executor(Duration::from_millis(5));
                 }
                 Err(TrySendError::Disconnected(_)) => {
                     eprintln!("[audit] writer stopped; dropping critical audit line");
@@ -327,7 +366,7 @@ impl Writer {
         })
     }
 
-    fn write(&mut self, record: Value, legacy: Option<String>, critical: bool) {
+    fn write(&mut self, record: Value, legacy: Option<String>) {
         self.maybe_prune();
         let max_file_bytes = self.limits.max_file_bytes();
         if max_file_bytes > 0 && self.jsonl_size >= max_file_bytes {
@@ -336,7 +375,7 @@ impl Writer {
         let (line, hash) = seal_record(self.seq, &self.prev_hash, self.hmac_key.as_deref(), record);
         self.seq += 1;
         self.prev_hash = hash;
-        self.write_jsonl(&line, critical);
+        self.write_jsonl(&line);
         if let Some(legacy_line) = legacy {
             if max_file_bytes > 0 && self.legacy_size >= max_file_bytes {
                 rotate_file(
@@ -349,7 +388,17 @@ impl Writer {
         }
     }
 
-    fn write_jsonl(&mut self, line: &str, critical: bool) {
+    /// fsync the JSONL stream (called once per batch that carried a critical
+    /// record, or before a `Flush` ack).
+    fn sync(&mut self) {
+        if let Some(file) = self.jsonl_file.as_ref()
+            && let Err(e) = file.sync_data()
+        {
+            eprintln!("[audit] sync {} failed: {e}", self.jsonl_path.display());
+        }
+    }
+
+    fn write_jsonl(&mut self, line: &str) {
         if self.jsonl_file.is_none() {
             self.jsonl_file = open_append(&self.jsonl_path);
         }
@@ -363,9 +412,6 @@ impl Writer {
         match file.write_all(buf.as_bytes()) {
             Ok(()) => {
                 self.jsonl_size = self.jsonl_size.saturating_add(buf.len() as u64);
-                if critical && let Err(e) = file.sync_data() {
-                    eprintln!("[audit] sync {} failed: {e}", self.jsonl_path.display());
-                }
             }
             Err(e) => {
                 eprintln!("[audit] write {} failed: {e}", self.jsonl_path.display());
@@ -416,6 +462,23 @@ fn unix_secs() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0)
+}
+
+/// Sleep `dur` without pinning a tokio worker thread when called from an async
+/// context. On a multi-thread runtime `block_in_place` hands the worker slot
+/// to another task; on a current-thread runtime (or outside any runtime) there
+/// is no slot to hand over, so a plain sleep is the only option.
+fn wait_off_executor(dur: Duration) {
+    if let Ok(handle) = tokio::runtime::Handle::try_current()
+        && matches!(
+            handle.runtime_flavor(),
+            tokio::runtime::RuntimeFlavor::MultiThread
+        )
+    {
+        tokio::task::block_in_place(|| thread::sleep(dur));
+        return;
+    }
+    thread::sleep(dur);
 }
 
 fn file_len(path: &Path) -> u64 {
@@ -1294,5 +1357,81 @@ mod tests {
                 & 0o777;
             assert_eq!(mode, 0o600);
         }
+    }
+}
+
+#[cfg(test)]
+mod p2_7_tests {
+    use super::*;
+
+    fn line(tag: &str) -> Value {
+        serde_json::json!({"event": tag})
+    }
+
+    /// Batched writer must keep record order and a continuous hash chain, and
+    /// flush() must make both critical and non-critical lines durable before
+    /// the ack returns.
+    #[test]
+    fn batched_writer_keeps_order_chain_and_flush_durability() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = AuditLog::new(AuditConfig::for_dir(dir.path().to_path_buf()));
+        for i in 0..200 {
+            log.log(line(&format!("e{i}")), None);
+        }
+        log.log_critical(line("critical-last"), Some("legacy".into()));
+        log.flush();
+
+        let recs: Vec<Value> = std::fs::read_to_string(dir.path().join("audit.jsonl"))
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(recs.len(), 201);
+        for (i, r) in recs.iter().enumerate().take(200) {
+            assert_eq!(r["event"], format!("e{i}"));
+            // seq is 1-based in this schema (existing tests assert seq == 1
+            // for the first record).
+            assert_eq!(r["seq"], (i + 1) as u64);
+        }
+        assert_eq!(recs[200]["event"], "critical-last");
+        // Chain intact: every record's prev_hash is the previous record's hash.
+        let mut prev = genesis_hash();
+        for r in &recs {
+            assert_eq!(r["prev_hash"], prev);
+            prev = r["hash"].as_str().unwrap().to_string();
+        }
+    }
+
+    /// log_critical from inside a tokio multi-thread runtime and from a
+    /// current-thread runtime must neither panic (block_in_place outside its
+    /// allowed context) nor deadlock, even when the queue is empty.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn log_critical_inside_multithread_runtime_is_safe() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = AuditLog::new(AuditConfig::for_dir(dir.path().to_path_buf()));
+        log.log_critical(line("from-async"), None);
+        tokio::task::spawn_blocking(move || log.flush())
+            .await
+            .unwrap();
+        let text = std::fs::read_to_string(dir.path().join("audit.jsonl")).unwrap();
+        assert!(text.contains("from-async"));
+    }
+
+    #[test]
+    fn log_critical_inside_current_thread_runtime_does_not_panic() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let log = AuditLog::new(AuditConfig::for_dir(dir.path().to_path_buf()));
+        rt.block_on(async {
+            // block_in_place is forbidden on the current-thread flavor; the
+            // helper must fall back to a plain sleep instead of panicking.
+            log.log_critical(line("current-thread"), None);
+            log.flush();
+        });
+        let text = std::fs::read_to_string(dir.path().join("audit.jsonl")).unwrap();
+        assert!(text.contains("current-thread"));
     }
 }

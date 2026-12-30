@@ -140,6 +140,31 @@ fn svc_named(name: &str) -> CreateProgramRequest {
     }
 }
 
+// --- resolve_here_dir: %(here)s must never collapse to an empty prefix ---
+
+#[test]
+fn here_dir_bare_filename_resolves_to_cwd() {
+    let cwd = std::env::current_dir().unwrap();
+    assert_eq!(resolve_here_dir(std::path::Path::new("app.conf")), cwd);
+}
+
+#[test]
+fn here_dir_relative_directory_is_made_absolute() {
+    let cwd = std::env::current_dir().unwrap();
+    assert_eq!(
+        resolve_here_dir(std::path::Path::new("conf.d/app.conf")),
+        cwd.join("conf.d")
+    );
+}
+
+#[test]
+fn here_dir_absolute_directory_is_kept() {
+    assert_eq!(
+        resolve_here_dir(std::path::Path::new("/etc/supervisor/conf.d/app.conf")),
+        std::path::PathBuf::from("/etc/supervisor/conf.d")
+    );
+}
+
 // The `ApiClient` type alias is re-exported for signature clarity only.
 #[allow(unused)]
 fn _t(_: HashMap<String, String>) {}

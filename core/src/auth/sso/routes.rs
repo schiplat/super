@@ -1586,7 +1586,13 @@ fn clear_cookie(secure: bool) -> String {
 /// used for anything but `GET /logout`, and losing it only degrades sign-out
 /// to "local only".
 fn hint_cookie(id_token: &str, secure: bool) -> String {
-    let max_age = id_token_exp(id_token).unwrap_or(0);
+    // Max-Age is a RELATIVE lifetime in seconds; the id_token exp is an
+    // absolute epoch timestamp. Using the raw exp (~1.7e9) kept the raw
+    // id_token in the browser cookie jar for ~56 years — expire it with the
+    // token instead (0 once stale, so the browser drops it).
+    let max_age = id_token_exp(id_token)
+        .map(|exp| exp.saturating_sub(now_secs()))
+        .unwrap_or(0);
     let mut cookie = format!(
         "{HINT_COOKIE_NAME}={id_token}; Path={HINT_COOKIE_PATH}; HttpOnly; SameSite=Lax; Max-Age={max_age}"
     );

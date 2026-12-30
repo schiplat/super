@@ -235,6 +235,13 @@ pub fn build_client(token: Option<&String>) -> anyhow::Result<reqwest::Client> {
     }
     let client = reqwest::Client::builder()
         .default_headers(headers)
+        // reqwest defaults to no total timeout: a wedged daemon (accepts TCP,
+        // never responds) would hang every CLI command forever. 120s bounds
+        // each API call while still covering legitimate long requests
+        // (batch two-phase restart waits up to 30s server-side);
+        // `wait_for_status` polls across calls with its own --timeout budget.
+        .timeout(Duration::from_secs(120))
+        .connect_timeout(Duration::from_secs(10))
         .build()?;
     Ok(client)
 }
@@ -378,13 +385,162 @@ pub async fn resolve_target_details(
     }
 }
 
-/// Poll until target status is reached
+/// Outcome of classifying a `Stopped` state observed while waiting for
+/// `Up` / `Healthy` / `Restarted`.
+enum StoppedOutcome {
+    /// Exited with an expected exit code during this operation.
+    Clean(i32),
+    /// Exited unexpectedly during this operation.
+    Failed(String),
+    /// No exit event attributed to this operation (e.g. a `pre_start` hook is
+    /// still running and the program has not spawned yet): keep polling.
+    StillStarting,
+}
+
+/// Exit-event watermark captured before an action is issued, so an exit that
+/// predates the action is not mistaken for its outcome. Timestamps come from
+/// the daemon's event store (same clock as the events read later), so skewed
+/// CLI-host clocks do not matter.
+#[derive(Debug, Clone, Copy)]
+pub enum ExitBaseline {
+    /// The daemon was queried and had no exit event for this program yet:
+    /// any exit event observed later belongs to this action.
+    NoPriorEvent,
+    /// The newest exit event recorded before this action.
+    At(u64),
+    /// The daemon could not be queried — cannot attribute exits, so fall back
+    /// to plain status polling.
+    Unknown,
+}
+
+/// Query the newest exit-type lifecycle event for a program.
+async fn latest_exit_event(
+    client: &ApiClient,
+    base_url: &str,
+    id: Uuid,
+) -> Option<common::ProgramEventRecord> {
+    let url = format!(
+        "{}/api/v1/programs/{}/events?limit=20&sort_by=time&order=desc",
+        base_url, id
+    );
+    let resp = client.get(&url).send().await.ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let events: Vec<common::ProgramEventRecord> = resp.json().await.ok()?;
+    events.into_iter().find(|e| {
+        matches!(
+            e.event.as_str(),
+            "process_exit" | "process_fatal" | "process_backoff" | "cron_exit"
+        )
+    })
+}
+
+/// Capture the exit-event watermark for a program before acting on it.
+pub async fn capture_exit_baseline(client: &ApiClient, base_url: &str, id: Uuid) -> ExitBaseline {
+    let url = format!(
+        "{}/api/v1/programs/{}/events?limit=20&sort_by=time&order=desc",
+        base_url, id
+    );
+    let Ok(resp) = client.get(&url).send().await else {
+        return ExitBaseline::Unknown;
+    };
+    if !resp.status().is_success() {
+        return ExitBaseline::Unknown;
+    }
+    let Ok(events) = resp.json::<Vec<common::ProgramEventRecord>>().await else {
+        return ExitBaseline::Unknown;
+    };
+    match events.into_iter().find(|e| {
+        matches!(
+            e.event.as_str(),
+            "process_exit" | "process_fatal" | "process_backoff" | "cron_exit"
+        )
+    }) {
+        Some(ev) => ExitBaseline::At(ev.ts_ms),
+        None => ExitBaseline::NoPriorEvent,
+    }
+}
+
+/// Decide whether an exit event recorded after `baseline` represents a clean
+/// one-shot completion (exit code in `expected_exitcodes`) or a failure.
+/// `None` means the event predates the action and cannot be attributed.
+fn classify_exit_event(
+    ev: &common::ProgramEventRecord,
+    expected_exitcodes: &[i32],
+    baseline: ExitBaseline,
+) -> StoppedOutcome {
+    let threshold = match baseline {
+        ExitBaseline::Unknown => return StoppedOutcome::StillStarting,
+        ExitBaseline::NoPriorEvent => None,
+        ExitBaseline::At(ts) => Some(ts),
+    };
+    if let Some(ts) = threshold
+        && ev.ts_ms <= ts
+    {
+        // Stale event from before this operation (e.g. a pre_start hook is
+        // still running and the program has not been spawned yet).
+        return StoppedOutcome::StillStarting;
+    }
+    match ev.event.as_str() {
+        "process_exit" | "cron_exit" => match ev.exit_code {
+            Some(code) if expected_exitcodes.contains(&code) => StoppedOutcome::Clean(code),
+            Some(code) => StoppedOutcome::Failed(format!(
+                "exited with code {code} (expected {expected_exitcodes:?})"
+            )),
+            None => StoppedOutcome::Failed(format!(
+                "terminated by signal {}{}",
+                ev.signal
+                    .map(|s| s.to_string())
+                    .unwrap_or_else(|| "?".into()),
+                if ev.msg.is_empty() {
+                    String::new()
+                } else {
+                    format!(": {}", ev.msg)
+                }
+            )),
+        },
+        "process_fatal" => StoppedOutcome::Failed(format!(
+            "entered Fatal{}",
+            if ev.msg.is_empty() {
+                String::new()
+            } else {
+                format!(": {}", ev.msg)
+            }
+        )),
+        _ => StoppedOutcome::StillStarting,
+    }
+}
+
+/// Decide whether a `Stopped` state is a clean one-shot completion or a failure,
+/// using the exit event recorded after `baseline` was captured.
+async fn classify_stopped(
+    client: &ApiClient,
+    base_url: &str,
+    id: Uuid,
+    info: &ProgramInfo,
+    baseline: ExitBaseline,
+) -> StoppedOutcome {
+    let Some(ev) = latest_exit_event(client, base_url, id).await else {
+        return StoppedOutcome::StillStarting;
+    };
+    classify_exit_event(&ev, &info.config.exitcodes, baseline)
+}
+
+/// Poll until target status is reached.
+///
+/// `baseline` is the exit-event watermark captured before the triggering
+/// action (start / restart) was issued. It lets a `Stopped` state during an
+/// `Up`/`Healthy`/`Restarted` wait be reported immediately as success
+/// (one-shot program exited cleanly with an expected code) or failure, instead
+/// of polling until the timeout.
 pub async fn wait_for_status(
     client: &ApiClient,
     base_url: &str,
     id: Uuid,
     target: WaitTarget,
     timeout_sec: u64,
+    baseline: ExitBaseline,
 ) -> anyhow::Result<()> {
     let start_time = Instant::now();
     let timeout = Duration::from_secs(timeout_sec);
@@ -410,6 +566,23 @@ pub async fn wait_for_status(
         let info: ProgramInfo = resp.json().await?;
         let current_state = info.state;
         let current_pid = info.pid;
+
+        // A program that already exited (one-shot job) does not reach
+        // Running/Healthy again. Resolve the outcome from the exit event so we
+        // neither hang until the timeout nor report a false failure.
+        if current_state == ProcessStatus::Stopped && !matches!(target, WaitTarget::Down) {
+            match classify_stopped(client, base_url, id, &info, baseline).await {
+                StoppedOutcome::Clean(code) => {
+                    println!(" Confirmed (exited cleanly with code {code}).");
+                    return Ok(());
+                }
+                StoppedOutcome::Failed(reason) => {
+                    println!(" Failed (Stopped: {reason}).");
+                    return Err(anyhow::anyhow!("Process stopped: {reason}"));
+                }
+                StoppedOutcome::StillStarting => {} // e.g. pre_start hook pending
+            }
+        }
 
         match target {
             WaitTarget::Up => {
@@ -599,5 +772,92 @@ mod tests {
         assert_eq!(discover_socket_at(&dir), Some(sock_path));
         drop(listener);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // --- classify_exit_event (wait --wait Stopped terminal-state handling) ---
+
+    fn ev(
+        event: &str,
+        ts_ms: u64,
+        code: Option<i32>,
+        signal: Option<i32>,
+    ) -> common::ProgramEventRecord {
+        common::ProgramEventRecord {
+            ts: ts_ms / 1000,
+            ts_ms,
+            program_id: None,
+            program_name: None,
+            event: event.into(),
+            exit_code: code,
+            signal,
+            retry_count: None,
+            duration_secs: None,
+            msg: String::new(),
+        }
+    }
+
+    #[test]
+    fn clean_one_shot_exit_with_expected_code_is_success() {
+        let e = ev("process_exit", 2000, Some(0), None);
+        match classify_exit_event(&e, &[0], ExitBaseline::At(1000)) {
+            StoppedOutcome::Clean(code) => assert_eq!(code, 0),
+            _ => panic!("expected Clean"),
+        }
+    }
+
+    #[test]
+    fn exit_with_unexpected_code_is_failure() {
+        let e = ev("process_exit", 2000, Some(3), None);
+        match classify_exit_event(&e, &[0], ExitBaseline::At(1000)) {
+            StoppedOutcome::Failed(msg) => assert!(msg.contains("code 3"), "{msg}"),
+            _ => panic!("expected Failed"),
+        }
+    }
+
+    #[test]
+    fn signal_exit_is_failure_with_signal_in_message() {
+        let e = ev("process_exit", 2000, None, Some(15));
+        match classify_exit_event(&e, &[0], ExitBaseline::At(1000)) {
+            StoppedOutcome::Failed(msg) => assert!(msg.contains("15"), "{msg}"),
+            _ => panic!("expected Failed"),
+        }
+    }
+
+    #[test]
+    fn exit_before_baseline_is_not_attributed_to_this_action() {
+        // A pre_start hook is still running, so the only exit event on record
+        // predates this start: keep polling instead of reporting the stale exit.
+        let e = ev("process_exit", 999, Some(0), None);
+        assert!(matches!(
+            classify_exit_event(&e, &[0], ExitBaseline::At(1000)),
+            StoppedOutcome::StillStarting
+        ));
+    }
+
+    #[test]
+    fn no_prior_event_baseline_still_classifies_first_exit() {
+        let e = ev("process_exit", 2000, Some(0), None);
+        assert!(matches!(
+            classify_exit_event(&e, &[0], ExitBaseline::NoPriorEvent),
+            StoppedOutcome::Clean(0)
+        ));
+    }
+
+    #[test]
+    fn unknown_baseline_never_guesses() {
+        let e = ev("process_exit", 2000, Some(0), None);
+        assert!(matches!(
+            classify_exit_event(&e, &[0], ExitBaseline::Unknown),
+            StoppedOutcome::StillStarting
+        ));
+    }
+
+    #[test]
+    fn process_fatal_is_failure() {
+        let e = ev("process_fatal", 2000, None, None);
+        assert!(matches!(
+            classify_exit_event(&e, &[0], ExitBaseline::At(1000)),
+            StoppedOutcome::Failed(_)
+        ));
     }
 }

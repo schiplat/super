@@ -50,8 +50,13 @@ pub async fn handle_import(
         );
     }
 
+    // `%(here)s` is the absolute directory of the source file. `file.parent()`
+    // alone yields `Some("")` for a bare filename (`super import supervisor
+    // app.conf`), which would expand `%(here)s/bin/app` to `/bin/app`. Resolve
+    // against the current directory instead.
+    let here_dir = Some(resolve_here_dir(file));
     let parse_ctx = ParseCtx {
-        here_dir: file.parent().map(std::path::Path::to_path_buf),
+        here_dir,
         allow_include: true,
         remap_logs,
     };
@@ -490,6 +495,22 @@ fn print_preview(
         println!("  ~ {c}: {note}");
     }
     println!();
+}
+
+/// Absolute directory of the source file, used for `%(here)s` expansion and
+/// as the base for relative include paths.
+///
+/// `Path::parent` returns `Some("")` for a bare filename, which used to expand
+/// `%(here)s/bin/app` into `/bin/app`; resolve against the current directory.
+fn resolve_here_dir(file: &std::path::Path) -> std::path::PathBuf {
+    let parent = file.parent().filter(|p| !p.as_os_str().is_empty());
+    match parent {
+        Some(p) if p.is_absolute() => p.to_path_buf(),
+        Some(p) => std::env::current_dir()
+            .map(|cwd| cwd.join(p))
+            .unwrap_or_else(|_| p.to_path_buf()),
+        None => std::env::current_dir().unwrap_or_default(),
+    }
 }
 
 async fn fetch_program_names(ctx: &Context) -> anyhow::Result<Vec<String>> {

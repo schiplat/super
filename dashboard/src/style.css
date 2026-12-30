@@ -292,11 +292,38 @@
     @apply text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground/70;
   }
 
-  /* Custom scrollbar */
-  ::-webkit-scrollbar { width: 8px; height: 8px; }
-  ::-webkit-scrollbar-track { background: transparent; }
-  ::-webkit-scrollbar-thumb { @apply bg-muted-foreground/20 rounded-full; }
-  ::-webkit-scrollbar-thumb:hover { @apply bg-muted-foreground/30; }
+  /* Unified scrollbars: one narrow style for every scroll surface.
+     WebKit gets a 6px lane with a slimmer rounded thumb (2px transparent
+     border insets it); Firefox gets scrollbar-width: thin with matching
+     colors. Tracks stay transparent so panels keep their own background. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: hsl(var(--muted-foreground) / 0.35) transparent;
+  }
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner { background: transparent; }
+  ::-webkit-scrollbar-thumb {
+    @apply rounded-full bg-muted-foreground/25;
+    background-clip: padding-box;
+    border: 2px solid transparent;
+  }
+  ::-webkit-scrollbar-thumb:hover { @apply bg-muted-foreground/40; }
+  /* Monaco draws its own scrollbars (StackEditor YAML); style its slider to
+     match the unified look — the global rules above can't reach it. */
+  .monaco-editor .scrollbar > .slider {
+    border-radius: 9999px;
+    background: hsl(var(--muted-foreground) / 0.25);
+  }
+  .monaco-editor .scrollbar > .slider:hover {
+    background: hsl(var(--muted-foreground) / 0.4);
+  }
+  .monaco-editor .scrollbar.vertical > .slider {
+    width: 6px !important;
+  }
+  .monaco-editor .scrollbar.horizontal > .slider {
+    height: 6px !important;
+  }
 
   .tabular-nums { font-feature-settings: "tnum"; font-variant-numeric: tabular-nums; }
   html, body, #app { height: 100%; width: 100%; margin: 0; overflow: hidden; }

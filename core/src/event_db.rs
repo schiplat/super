@@ -2,7 +2,7 @@ use anyhow::Context;
 use common::{EventStats, ProgramEventRecord};
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use sqlx::{Row, SqlitePool};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use uuid::Uuid;
 
@@ -86,38 +86,113 @@ const MAX_EVENT_QUERY_LIMIT: u32 = 5000;
 
 impl EventDb {
     /// Open (or create) the SQLite store at `path`, applying migrations.
+    ///
+    /// The event history is auxiliary (the bootstrap site calls it "never
+    /// fatal"): if the store is corrupt or otherwise unopenable, quarantine it
+    /// (rename aside) and start fresh instead of refusing to boot lifecycle
+    /// supervision over optional history.
     pub async fn open(path: &Path) -> anyhow::Result<Self> {
         if let Some(parent) = path.parent() {
             tokio::fs::create_dir_all(parent)
                 .await
                 .with_context(|| format!("create data dir for events db: {}", parent.display()))?;
         }
-        let conn = SqliteConnectOptions::from_str(&format!("sqlite://{}", path.to_string_lossy()))?
-            .create_if_missing(true)
-            .journal_mode(sqlx::sqlite::SqliteJournalMode::Wal)
-            .synchronous(sqlx::sqlite::SqliteSynchronous::Normal)
-            .busy_timeout(std::time::Duration::from_secs(5))
-            .foreign_keys(true)
-            // High-throughput tuning for the batch writer + query workload.
-            .pragma("cache_size", "-65536") // 64 MiB shared page cache
-            .pragma("journal_size_limit", "67108864") // cap WAL growth at 64 MiB
-            .pragma("temp_store", "2") // sorts live in memory, not temp files
-            .pragma("mmap_size", "268435456") // mmap reads for long-running queries
-            .pragma("wal_autocheckpoint", "4000") // batch checkpoints instead of per-commit
-            .statement_cache_capacity(256); // reuse prepared INSERT/SELECT plans
-
-        let pool = SqlitePoolOptions::new()
+        let pool = match SqlitePoolOptions::new()
             .max_connections(1)
-            .connect_with(conn)
+            .connect_with(Self::connect_options(path)?)
             .await
-            .context("open events database")?;
+        {
+            Ok(pool) => pool,
+            Err(e) => {
+                tracing::error!(
+                    path = %path.display(),
+                    error = %e,
+                    "events database unopenable; quarantining it and starting a fresh store"
+                );
+                Self::quarantine(path).await;
+                SqlitePoolOptions::new()
+                    .max_connections(1)
+                    .connect_with(Self::connect_options(path)?)
+                    .await
+                    .context("open events database after quarantine")?
+            }
+        };
 
         // Apply embedded migrations (PRAGMA user_version tracked).
-        sqlx::migrate!("./migrations")
-            .run(&pool)
-            .await
-            .context("run events database migrations")?;
+        if let Err(e) = sqlx::migrate!("./migrations").run(&pool).await {
+            tracing::error!(
+                path = %path.display(),
+                error = %e,
+                "events database migrations failed; quarantining it and starting a fresh store"
+            );
+            drop(pool);
+            Self::quarantine(path).await;
+            let pool = SqlitePoolOptions::new()
+                .max_connections(1)
+                .connect_with(Self::connect_options(path)?)
+                .await
+                .context("open events database after migration quarantine")?;
+            sqlx::migrate!("./migrations")
+                .run(&pool)
+                .await
+                .context("run events database migrations after quarantine")?;
+            Self::harden_sidecar_modes(path);
+            return Ok(Self { pool });
+        }
 
+        Self::harden_sidecar_modes(path);
+        Ok(Self { pool })
+    }
+
+    fn connect_options(path: &Path) -> anyhow::Result<SqliteConnectOptions> {
+        Ok(
+            SqliteConnectOptions::from_str(&format!("sqlite://{}", path.to_string_lossy()))?
+                .create_if_missing(true)
+                .journal_mode(sqlx::sqlite::SqliteJournalMode::Wal)
+                .synchronous(sqlx::sqlite::SqliteSynchronous::Normal)
+                .busy_timeout(std::time::Duration::from_secs(5))
+                .foreign_keys(true)
+                // High-throughput tuning for the batch writer + query workload.
+                .pragma("cache_size", "-65536") // 64 MiB shared page cache
+                .pragma("journal_size_limit", "67108864") // cap WAL growth at 64 MiB
+                .pragma("temp_store", "2") // sorts live in memory, not temp files
+                .pragma("mmap_size", "268435456") // mmap reads for long-running queries
+                .pragma("wal_autocheckpoint", "4000") // batch checkpoints instead of per-commit
+                .statement_cache_capacity(256),
+        ) // reuse prepared INSERT/SELECT plans
+    }
+
+    /// Move an unopenable store (plus its WAL/SHM sidecars) aside so a fresh
+    /// one can be created. Best-effort: failures are logged and the original
+    /// error path continues.
+    async fn quarantine(path: &Path) {
+        let stamp = unix_millis();
+        for suffix in ["", "-wal", "-shm"] {
+            let src = PathBuf::from(format!("{}{suffix}", path.to_string_lossy()));
+            if !src.exists() {
+                continue;
+            }
+            let dst = PathBuf::from(format!(
+                "{}.corrupt.{stamp}{suffix}",
+                path.to_string_lossy()
+            ));
+            if let Err(e) = tokio::fs::rename(&src, &dst).await {
+                tracing::warn!(
+                    from = %src.display(),
+                    to = %dst.display(),
+                    error = %e,
+                    "could not quarantine events database file"
+                );
+            } else {
+                tracing::warn!(
+                    moved_to = %dst.display(),
+                    "events database quarantined (previous history preserved in the .corrupt file)"
+                );
+            }
+        }
+    }
+
+    fn harden_sidecar_modes(path: &Path) {
         // SQLite creates -wal/-shm with umask-derived modes, so a 0600
         // database can leave 0644 sidecars holding the same rows. Migrations
         // have run by now, which is what materializes the sidecars.
@@ -128,8 +203,6 @@ impl EventDb {
                 "could not restrict SQLite file mode to 0600"
             );
         }
-
-        Ok(Self { pool })
     }
 
     /// Persist a single event.
@@ -219,7 +292,10 @@ impl EventDb {
         }
         sql.push_str(", id ");
         sql.push_str(dir);
-        if q.limit.is_some() {
+        // SQLite requires OFFSET to follow LIMIT: `?offset=50` without a
+        // limit is a syntax error (HTTP 500). Emit a default LIMIT when only
+        // the offset is requested so pagination composes either way.
+        if q.limit.is_some() || q.offset.is_some() {
             sql.push_str(" LIMIT ?");
         }
         if q.offset.is_some() {
@@ -249,8 +325,12 @@ impl EventDb {
         if let Some(text) = &q.q {
             qb = qb.bind(format!("%{}%", text));
         }
-        if let Some(lim) = q.limit {
-            qb = qb.bind(lim.min(MAX_EVENT_QUERY_LIMIT) as i64);
+        if q.limit.is_some() || q.offset.is_some() {
+            qb = qb.bind(
+                q.limit
+                    .unwrap_or(MAX_EVENT_QUERY_LIMIT)
+                    .min(MAX_EVENT_QUERY_LIMIT) as i64,
+            );
         }
         if let Some(off) = q.offset {
             qb = qb.bind(off as i64);
@@ -364,6 +444,13 @@ impl EventDb {
             .await?;
         Ok(())
     }
+}
+
+fn unix_millis() -> u128 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0)
 }
 
 fn row_to_event(row: &sqlx::sqlite::SqliteRow) -> ProgramEventRecord {

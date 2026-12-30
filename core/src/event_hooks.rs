@@ -67,6 +67,20 @@ pub fn dispatch(hooks: &[EventHookConfig], event: &SystemEvent) {
     });
 }
 
+/// Build the webhook HTTP client: timeout plus the outbound redirect policy
+/// so every redirect hop is re-validated against the EventHook URL rules.
+fn webhook_client(timeout_secs: u64) -> reqwest::Result<reqwest::Client> {
+    reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(timeout_secs))
+        // Re-validate every redirect hop against the same policy: reqwest's
+        // default follows up to 10 hops, so a public URL that 302s to
+        // loopback / cloud metadata would bypass the first-hop check.
+        .redirect(crate::outbound_redirect_policy(
+            common::security::FetchUrlPolicy::EventHook,
+        ))
+        .build()
+}
+
 /// POST the event payload to an HTTP(S) webhook.
 async fn post_webhook(
     url: &str,
@@ -85,10 +99,7 @@ async fn post_webhook(
         tracing::warn!("Event webhook '{label}' rejected by outbound URL policy: {e}");
         return;
     }
-    let Ok(client) = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(timeout_secs))
-        .build()
-    else {
+    let Ok(client) = webhook_client(timeout_secs) else {
         tracing::warn!("Event webhook '{}': failed to build HTTP client", label);
         return;
     };

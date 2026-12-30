@@ -130,6 +130,7 @@ pub fn validate_create_program_request(
         validate_resource_limits_create(limits)?;
     }
     validate_cron_concurrency(req.max_concurrent, req.max_queued)?;
+    validate_jitter_sec(req.jitter_sec)?;
     Ok(())
 }
 
@@ -173,6 +174,7 @@ pub fn validate_update_program_request(
         }
     }
     validate_cron_concurrency(req.max_concurrent, req.max_queued)?;
+    validate_jitter_sec(req.jitter_sec)?;
     Ok(())
 }
 
@@ -396,6 +398,20 @@ fn validate_cron_concurrency(
         && q > crate::MAX_QUEUED_CAP
     {
         bail!("max_queued: must be ≤ {} (got {q})", crate::MAX_QUEUED_CAP);
+    }
+    Ok(())
+}
+
+/// Bound cron jitter so a huge value cannot reach `chrono::Duration::seconds`
+/// (which panics past `i64::MAX / 1000`) inside the manager actor.
+fn validate_jitter_sec(jitter_sec: Option<u64>) -> anyhow::Result<()> {
+    if let Some(j) = jitter_sec
+        && j > crate::MAX_JITTER_SEC
+    {
+        bail!(
+            "jitter_sec: must be ≤ {} seconds (got {j})",
+            crate::MAX_JITTER_SEC
+        );
     }
     Ok(())
 }
