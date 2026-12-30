@@ -537,6 +537,24 @@ async fn async_main() -> anyhow::Result<()> {
                     }
                 }
             });
+        } else {
+            // SIGHUP must never fall through to the default disposition
+            // (terminate): an operator following the `kill -HUP` convention
+            // with a broken auth.db (no SSO runtime) would kill superd
+            // outright. Consume the signal and explain instead.
+            #[cfg(unix)]
+            tokio::spawn(async move {
+                let mut hup =
+                    match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::hangup()) {
+                        Ok(signal) => signal,
+                        Err(_) => return,
+                    };
+                while hup.recv().await.is_some() {
+                    tracing::warn!(
+                        "SIGHUP received but the SSO auth runtime is not active; nothing to reload"
+                    );
+                }
+            });
         }
     }
 

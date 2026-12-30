@@ -220,3 +220,25 @@ fn confined_log_path_stays_under_log_dir() {
     assert!(resolve_confined_log_path(&log_dir, "../outside.log").is_err());
     assert!(resolve_confined_log_path(&log_dir, "/etc/passwd").is_err());
 }
+
+#[test]
+fn confined_log_path_rejects_outside_paths_without_creating_dirs() {
+    let dir = tempfile::tempdir().unwrap();
+    let log_dir = dir.path().join("logs");
+    std::fs::create_dir_all(&log_dir).unwrap();
+
+    // An absolute path outside log_dir must be rejected WITHOUT the daemon
+    // creating its parent directories (the old order created
+    // /opt/elsewhere before rejecting the path).
+    let outside_parent = dir.path().join("elsewhere/deep");
+    assert!(resolve_confined_log_path(&log_dir, "/opt/elsewhere/deep/app.log").is_err());
+    assert!(
+        !outside_parent.exists(),
+        "side effect: parent directory was created for a rejected path"
+    );
+
+    // In-log_dir subdirectories are still created on demand.
+    let created = resolve_confined_log_path(&log_dir, "apps/sub/out.log").expect("inside path");
+    assert!(created.starts_with(std::fs::canonicalize(&log_dir).unwrap()));
+    assert!(log_dir.join("apps/sub").is_dir());
+}

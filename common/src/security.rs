@@ -290,6 +290,18 @@ pub fn resolve_confined_log_path(log_dir: &Path, custom: &str) -> anyhow::Result
             .parent()
             .filter(|p| !p.as_os_str().is_empty())
             .unwrap_or(&canonical_log_dir);
+        // Reject out-of-log_dir paths BEFORE any filesystem side effect:
+        // creating the parent directory for an absolute path like
+        // /opt/elsewhere/app.log let an API caller make the daemon mkdir
+        // anywhere it could write, even though the path was then rejected.
+        // Lexical check first, then re-verify after canonicalization (a
+        // symlinked parent can still escape).
+        if !parent.starts_with(&canonical_log_dir) {
+            bail!(
+                "custom log path must be under log_dir ({})",
+                canonical_log_dir.display()
+            );
+        }
         let canonical_parent = if parent.exists() {
             std::fs::canonicalize(parent).context("canonicalize log path parent")?
         } else {
@@ -297,6 +309,12 @@ pub fn resolve_confined_log_path(log_dir: &Path, custom: &str) -> anyhow::Result
                 .with_context(|| format!("create log path parent {}", parent.display()))?;
             std::fs::canonicalize(parent).context("canonicalize log path parent")?
         };
+        if !canonical_parent.starts_with(&canonical_log_dir) {
+            bail!(
+                "custom log path must be under log_dir ({})",
+                canonical_log_dir.display()
+            );
+        }
         canonical_parent.join(file_name)
     };
 
