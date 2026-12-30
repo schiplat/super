@@ -2393,7 +2393,11 @@ impl Manager {
             // B. Retries remaining -> backoff
             self.registry.restarting.insert(id);
             // Exponential backoff: 1s, 2s, 4s, ... max 60s
-            let delay_sec = std::cmp::min(1 << (retry_count_to_use.saturating_sub(1)), 60);
+            // Cap the shift: retry_limit is an unvalidated u32, and
+            // 1 << (retry - 1) overflows (panic in debug) for retry > 64
+            // while the delay is clamped to 60s anyway.
+            let delay_sec =
+                std::cmp::min(1u64 << (retry_count_to_use.saturating_sub(1).min(6)), 60);
             tracing::warn!(
                 "Program {} crashed. Backoff {}s (Retry {})",
                 id,
